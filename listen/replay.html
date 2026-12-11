@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>听话找人 · 观战与回放</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --p: 3px;
+    --card: #fcf8fb; --ink: #3b3f7a; --muted: #50537c; --paper-band: #eadff1;
+    --line: #5b5fa8; --soft: #d1d0ef; --primary: #969be7; --primary-ink: #292c59; --notes: #eec1dd;
+    --accent: #F3E1AF; --accent-ink: #3b3f7a; --live: #9d2039;
+    --lie: #8a1e3e; --lie-bg: #f6d2e0; --muddle: #6d4300; --muddle-bg: var(--accent); --right: #245e4e;
+    --token-light: 90%; --token-saturation: 48%;
+    --avatar-1: #c4c9ef; --avatar-2: #eec1dd; --avatar-3: #d9caed;
+    --avatar-4: #d8e2f2; --avatar-5: #edcfdf; --avatar-6: #d1d0ef;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --pixel-outline: calc(-1 * var(--p)) 0 var(--line), var(--p) 0 var(--line),
+      0 calc(-1 * var(--p)) var(--line), 0 var(--p) var(--line);
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --card: #232443; --ink: #f2effc; --muted: #d0c9ea; --paper-band: #2d2849;
+      --line: #9b9fe9; --soft: #37375e; --primary: #45477b; --primary-ink: #f2effc; --notes: #634561; --note-marker: #eec1dd;
+      --live: #9d2039; --lie: #ffb2c8; --lie-bg: #542d49;
+      --muddle: var(--accent); --muddle-bg: #4e3d37; --right: #94ddc4;
+      --token-light: 37%; --token-saturation: 24%;
+      --avatar-1: #474d7c; --avatar-2: #653d57; --avatar-3: #584575;
+      --avatar-4: #415572; --avatar-5: #624456; --avatar-6: #4a486d;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere;
+    background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='72' viewBox='0 0 90 72' shape-rendering='crispEdges'%3E%3Cpath fill='%235b5fa8' opacity='.16' d='M12 9h3v3h3v3h-3v3h-3v-3H9v-3h3zm57 36h3v3h-3zM36 60h3v3h-3zm42-48h3v3h-3z'/%3E%3C/svg%3E"),
+      repeating-linear-gradient(180deg, var(--soft) 0 120px, var(--paper-band) 120px 192px, var(--card) 192px 228px);
+  }
+  main, .control-inner { width: min(100%, 42rem); margin: auto; }
+  main {
+    padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+             30px max(14px, env(safe-area-inset-left));
+  }
+  body { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(1.35rem, 6vw, 2rem); letter-spacing: .065em; text-transform: uppercase; }
+  h1, h2, h3, .badge, .role, .count, .time-label, .clue-label, .timeline-count { font-family: var(--mono); }
+  h2 { font-size: 1.12rem; margin: 20px 0 8px; }
+  h3 { font-size: 1rem; }
+  button, input { font: inherit; }
+  button {
+    border: 0; color: var(--ink); box-shadow: var(--pixel-outline);
+    background: var(--soft); min-height: 42px; padding: 5px 8px; cursor: pointer;
+  }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--line); outline-offset: 2px; }
+  button:disabled { color: var(--muted); cursor: default; }
+  .panel {
+    background: var(--card); box-shadow: var(--pixel-outline); padding: 12px;
+  }
+  .heading {
+    background: var(--primary); color: var(--primary-ink); margin: -12px -12px 0; padding: 9px 12px; position: relative;
+  }
+  .sprite {
+    position: absolute; right: 82px; top: 10px; width: 12px; height: 15px; pointer-events: none;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='15' viewBox='0 0 24 15' shape-rendering='crispEdges'%3E%3Cpath fill='%23F3E1AF' d='M3 0h3v3h3v3h3v3H9v3H6v3H3v-3H0V6h3zm15 3h3v3h3v3h-3v3h-3V9h-3V6h3z'/%3E%3C/svg%3E");
+    animation: blink 1.6s steps(1) infinite, drift 4s steps(8) infinite alternate;
+  }
+  @keyframes blink { 50% { background-position: -12px 0; } }
+  @keyframes drift { to { transform: translate(-12px, 12px); } }
+  @media (max-width: 350px) { .sprite { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .sprite { animation: none; } }
+  .heading, .clock, .scrub {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px; flex: none;
+    padding: 3px 7px; background: var(--card); color: var(--ink); font-size: .8rem; font-weight: 700;
+  }
+  .badge.live { background: var(--accent); color: var(--accent-ink); }
+  .badge.live::before { content: ""; width: 7px; height: 7px; background: var(--live); }
+  .clue { margin: 12px 0 8px; background: var(--soft); padding: 8px; }
+  .clue-label, .role, .details, .time-label, .count, .status, .timeline-count { color: var(--muted); font-size: .82rem; }
+  .clue-label { padding: 0 4px 4px; }
+  #translation { padding: 5px 4px 0; font-size: .9rem; }
+  .hint { color: var(--ink); font-size: .86rem; padding: 8px; background: var(--soft); margin: 6px 0; }
+  .clock { flex-wrap: wrap; margin-top: 8px; font-size: .82rem; font-variant-numeric: tabular-nums; }
+  progress { display: block; width: 100%; height: 8px; appearance: none; border: 0; overflow: hidden; background: var(--soft); margin-top: 5px; }
+  progress::-webkit-progress-bar { background: var(--soft); }
+  progress::-webkit-progress-value { background: var(--line); }
+  progress::-moz-progress-bar { background: var(--line); }
+  #god { margin-top: 9px; font-size: .82rem; }
+  #god[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .history-heading, .reference-heading { margin-top: 14px; }
+  .message { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; }
+  .avatar {
+    display: grid; place-items: center; flex: 0 0 31px; height: 31px;
+    background: var(--avatar, var(--primary)); color: var(--ink); font: bold .86rem var(--mono);
+  }
+  .message-body { min-width: 0; max-width: calc(100% - 39px); }
+  .speaker { font: bold .8rem var(--mono); margin-bottom: 4px; }
+  .just-heard { margin-inline-start: 7px; padding: 2px 4px; background: var(--accent); color: var(--accent-ink); }
+  .speech {
+    background: var(--soft); padding: 6px; position: relative;
+    scroll-margin-block: 12px calc(120px + env(safe-area-inset-bottom));
+  }
+  .speech::after {
+    content: ""; position: absolute; left: -4px; top: 7px; width: 4px; height: 6px;
+    background: inherit; box-shadow: -3px 2px var(--soft); pointer-events: none;
+  }
+  #game:not(.has-selection) .speech.active { outline: 2px solid var(--accent); }
+  .words { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; }
+  .word { position: relative; flex: 0 0 auto; max-width: 100%; }
+  .token {
+    display: block; min-width: 0; width: 100%; min-height: 34px; padding: 3px 5px;
+    font-size: .86rem; font-weight: 650; white-space: nowrap; box-shadow: none;
+    color: var(--ink); background: hsl(var(--hue) var(--token-saturation) var(--token-light));
+  }
+  .clue .token { min-width: 2.6em; min-height: 40px; font-size: clamp(1rem, 4.5vw, 1.28rem); padding-inline: 7px; }
+  .token.person-name {
+    background: transparent; text-decoration: underline; text-underline-offset: .2em;
+  }
+  .word.has-note .token { padding-top: 9px; }
+  #game:not(.approaching) .token[aria-pressed="true"] {
+    background: var(--accent); color: var(--accent-ink);
+  }
+  #game:not(.approaching) .token.person-name[aria-pressed="true"] {
+    background: transparent; color: var(--ink); text-decoration-color: var(--accent); text-decoration-thickness: 3px;
+  }
+  .note-marker {
+    position: absolute; top: 0; right: 0; width: 15px; min-height: 24px; padding: 0;
+    background: none; box-shadow: none;
+  }
+  .note-marker::after {
+    content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px;
+    background: var(--note-marker, var(--notes));
+  }
+  .note-marker[aria-expanded="true"]::after { outline: 1px solid var(--ink); }
+  .note {
+    margin-top: 6px; padding: 5px 7px; font-size: .82rem; color: var(--ink); background: var(--notes);
+  }
+  .gloss { margin-top: 4px; font-size: .82rem; }
+  .speech.lie { background: var(--lie-bg); color: var(--lie); }
+  .speech.muddle { background: var(--muddle-bg); color: var(--muddle); }
+  .speech.lie::after, .speech.muddle::after { box-shadow: none; }
+  .reference { margin-top: 14px; }
+  .reference-heading { margin-top: 0; }
+  .meanings { margin: 6px 0 13px; }
+  .meaning-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 5px 0; }
+  .meaning-group h4 { margin: 0; min-width: 4em; font: bold .8rem var(--mono); color: var(--muted); }
+  .meaning { max-width: 100%; display: inline-flex; align-items: center; flex-wrap: wrap; gap: 3px; font-size: .84rem; }
+  .meaning + .meaning { border-inline-start: 1px solid var(--soft); padding-inline-start: 7px; }
+  .meaning .token { width: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; min-height: 28px; padding-block: 1px; font-size: .78rem; }
+  .person { border-top: 1px solid var(--soft); padding: 8px 0; }
+  .identity h4 { margin: 0; }
+  .identity { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; }
+  .role { background: var(--soft); padding: 0 6px; }
+  .heard-count { margin-inline-start: auto; }
+  .details { margin: 2px 0; }
+  .identities { color: var(--ink); font-size: .82rem; font-weight: 700; }
+  .unheard { color: var(--muted); font-size: .82rem; margin-top: 5px; }
+  .unheard summary { cursor: pointer; }
+  .scene {
+    background: var(--accent); color: var(--accent-ink); margin-top: 13px; padding: 10px;
+    scroll-margin-block: 12px calc(120px + env(safe-area-inset-bottom));
+  }
+  .scene h2 { margin: 0 0 5px; font-size: 1.28rem; }
+  .scene.right, .scene.wrong { background: var(--soft); color: var(--ink); }
+  .scene.right h2 { color: var(--right); }
+  .scene.wrong h2 { color: var(--lie); }
+  .scene p { white-space: pre-line; }
+  .scene p + p { margin-top: 5px; }
+  #error { padding: 10px; }
+  .controls {
+    position: fixed; z-index: 1; inset: auto 0 0; border-top: 1px solid var(--line); background: var(--card);
+    padding: 4px max(14px, env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  .control-inner { display: grid; gap: 3px; }
+  .scrub input { min-width: 0; width: 100%; height: 28px; margin: 0; accent-color: var(--line); }
+  .scrub input { appearance: none; background: transparent; }
+  .scrub input::-webkit-slider-runnable-track { background: var(--soft); height: 8px; }
+  .scrub input::-moz-range-track { background: var(--soft); height: 8px; }
+  .scrub input::-webkit-slider-thumb {
+    appearance: none; width: 15px; height: 16px; margin-top: -4px; background: var(--line); border: 0;
+  }
+  .scrub input::-moz-range-thumb { width: 15px; height: 16px; background: var(--line); border: 0; border-radius: 0; }
+  .scrub input:disabled { opacity: .6; }
+  .timeline-count { text-align: right; flex: none; min-width: 6ch; font-variant-numeric: tabular-nums; }
+  .buttons { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 9px; }
+  #play:not(:disabled) { background: var(--primary); color: var(--primary-ink); font-weight: 700; }
+  .status { min-height: 1.25em; }
+  .play-setup { max-width: 29rem; margin: 5vh auto 0; }
+  .play-setup h1 { margin-bottom: 10px; }
+  .play-setup form { display: grid; gap: 12px; }
+  .play-setup label { display: grid; gap: 5px; font-weight: 650; }
+  .play-setup select, #guess {
+    width: 100%; min-height: 44px; padding: 6px 8px; font-size: 1rem;
+    color: var(--ink); background: var(--soft); border: 1px solid var(--line);
+  }
+  .play-setup button, .player-actions button, .unheard-line, dialog button { min-height: 44px; }
+  .player-info { padding: 12px 0 0; }
+  .player-info a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink); font-weight: 700; }
+  .player-info p { font-size: .82rem; color: var(--muted); }
+  .rules summary { cursor: pointer; min-height: 44px; list-style: none; padding-block: 10px; font-weight: 700; }
+  .rules summary::-webkit-details-marker { display: none; }
+  .rules summary::before { content: "▸ "; }
+  .rules[open] summary::before { content: "▾ "; }
+  .rules div { background: var(--soft); padding: 10px; font-size: .88rem; white-space: pre-line; }
+  .player-actions, #unheard-lines, .dialog-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+  .player-actions { margin: 9px 0 3px; }
+  .player-actions button { font-size: .86rem; }
+  .unheard-line { background: var(--soft); font-size: .82rem; box-shadow: none; }
+  #unheard-lines:not(:empty) { margin-top: 10px; }
+  .human-active { padding-bottom: env(safe-area-inset-bottom); }
+  .human-active .token { min-width: 44px; min-height: 44px; }
+  .human-active .token.noted { background: var(--notes); color: var(--ink); }
+  .human-active .meaning-word:not(.noted) { background: var(--soft); }
+  .human-active button[data-confirm="true"] { background: var(--accent); color: var(--accent-ink); }
+  dialog {
+    width: min(calc(100% - 32px), 26rem); border: 0; box-shadow: var(--pixel-outline);
+    padding: 16px; background: var(--card); color: var(--ink);
+  }
+  dialog::backdrop { background: #16142c90; }
+  dialog h2 { margin-top: 0; }
+  .dialog-actions { margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <p id="error" role="status">正在载入…</p>
+  <section id="setup" class="panel play-setup" hidden>
+    <h1>听话找人</h1>
+    <form id="setup-form">
+      <label>主题<select name="theme" required></select></label>
+      <label>难度<select name="level" required>
+        <option value="easy">简单</option><option value="normal">普通</option><option value="hard">困难</option>
+      </select></label>
+      <label>词形<select name="alphabet" required>
+        <option value="hanzi">文字</option><option value="symbol">符号</option><option value="emoji">Emoji</option>
+      </select></label>
+      <button id="start-game" type="submit" disabled>开始游戏</button>
+      <p id="setup-status" role="status"></p>
+    </form>
+  </section>
+  <div id="game" hidden>
+    <section class="panel history" aria-labelledby="history-heading">
+      <div class="heading"><h1 id="title"></h1><span class="sprite" aria-hidden="true"></span><span id="mode" class="badge"></span></div>
+      <div id="player-info" class="player-info" hidden>
+        <p>这是你的对局钥匙，别分享这个网址。要给别人看请用观战链接。</p>
+        <a id="watch-link" rel="noreferrer" target="_blank">观战链接</a>
+        <details id="rules" class="rules" open>
+          <summary>规则卡</summary>
+          <div id="rules-text"></div>
+        </details>
+        <p id="player-status" role="status"></p>
+      </div>
+      <div class="clue">
+        <p class="clue-label" id="clue-label"></p>
+        <div id="clue"></div>
+        <p id="translation" hidden></p>
+      </div>
+      <div id="hints"></div>
+      <div class="clock"><span class="time-label" id="clock-label">听取次数</span><span id="clock-count"></span></div>
+      <progress id="clock" aria-labelledby="clock-label" aria-describedby="clock-count"></progress>
+      <button id="god" type="button" aria-pressed="false">上帝视角</button>
+      <h2 class="history-heading" id="history-heading">已听取</h2>
+      <div id="history"></div>
+      <div id="unheard-lines"></div>
+      <section id="scene" class="scene" aria-live="polite" hidden></section>
+    </section>
+    <section class="panel reference">
+      <h2 class="reference-heading">资料</h2>
+      <h3>可出现词表</h3>
+      <div id="meanings" class="meanings"></div>
+      <h3>身份表</h3>
+      <div id="cast"></div>
+    </section>
+  </div>
+</main>
+<footer id="controls" class="controls" hidden>
+  <div class="control-inner">
+    <div class="scrub">
+      <input id="position" type="range" min="0" step="1" aria-label="回放进度">
+      <output id="step-count" class="timeline-count" for="position"></output>
+    </div>
+    <div class="buttons">
+      <button id="previous" type="button">← 上一步</button>
+      <button id="play" type="button">▶︎ 播放</button>
+      <button id="next" type="button">下一步 →</button>
+    </div>
+    <p id="activity" class="status" aria-live="polite"></p>
+  </div>
+</footer>
+<dialog id="note-dialog" aria-labelledby="note-title">
+  <form id="note-form">
+    <h2 id="note-title">记笔记</h2>
+    <label for="guess">你的猜测</label>
+    <input id="guess" type="text" maxlength="80" autocomplete="off" autofocus>
+    <div class="dialog-actions">
+      <button type="submit">保存</button>
+      <button id="clear-note" type="button">清空</button>
+      <button id="cancel-note" type="button">关闭</button>
+    </div>
+    <p id="note-status" role="status"></p>
+  </form>
+</dialog>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const baseDelay = 1200;
+const suspenseDelay = 2000;
+let data, cursor = 0, selected = null, openNote = null, god = false;
+let playing = false, following = false, timer = null, pollError = false;
+let displayedAt = 0;
+let castColors = new Map();
+const path = location.pathname.replace(/\/$/, "");
+const setupPage = path === "/play";
+const playerPage = path.startsWith("/play/");
+const activePlayer = () => playerPage && !data.over;
+let mutating = false;
+let noteWord;
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function hue(word) {
+  let hash = 0;
+  for (const char of word) hash = (Math.imul(hash, 31) + char.codePointAt(0)) >>> 0;
+  // Indigo, periwinkle, lavender and pink, at the same lightness.
+  return 224 + hash % 108;
+}
+
+function token(word) {
+  const personName = castColors.has(word) || word === data.round.sender;
+  const button = el("button", word, personName ? "token person-name" : "token");
+  button.type = "button";
+  button.dataset.word = word;
+  button.setAttribute("aria-pressed", String(selected === word));
+  if (!personName) button.style.setProperty("--hue", hue(word));
+  if (activePlayer() && Object.hasOwn(data.player.notes, word)) button.classList.add("noted");
+  return button;
+}
+
+function noteText(guesses) {
+  if (guesses.length === 1) return "猜 " + guesses[0];
+  return guesses.map((guess, i) => (i === 0 ? "先猜 " : "后改 ") + guess).join(" → ");
+}
+
+function words(text, notes, id) {
+  const row = el("div", null, "words");
+  const group = el("div");
+  let openGuess;
+  text.trim().split(/\s+/u).forEach((word, index) => {
+    const cell = el("div", null, "word");
+    cell.append(token(word));
+    const guesses = notes.get(word);
+    if (guesses && !activePlayer()) {
+      cell.classList.add("has-note");
+      const marker = el("button", null, "note-marker");
+      marker.type = "button";
+      marker.dataset.note = id + "-" + index;
+      marker.setAttribute("aria-label", word + " 的笔记");
+      marker.setAttribute("aria-expanded", String(openNote === marker.dataset.note));
+      cell.append(marker);
+      if (openNote === marker.dataset.note) openGuess = noteText(guesses);
+    }
+    row.append(cell);
+  });
+  group.append(row);
+  if (openGuess) group.append(el("p", openGuess, "note"));
+  return group;
+}
+
+function frame() {
+  const heard = new Map();
+  const notes = new Map();
+  const history = [];
+  let ticks = 0;
+  for (const [index, step] of data.steps.slice(0, cursor).entries()) {
+    if (step.kind === "listen") {
+      ticks += 1;
+      if (step.line != null) {
+        if (!heard.has(step.name)) heard.set(step.name, new Set());
+        heard.get(step.name).add(step.line - 1);
+        history.push({step, index});
+      }
+    } else if (step.kind === "note") {
+      if (step.guess === null) notes.delete(step.word);
+      else {
+        if (!notes.has(step.word)) notes.set(step.word, []);
+        notes.get(step.word).push(step.guess);
+      }
+    }
+  }
+  return {heard, notes, history, ticks, step: data.steps[cursor - 1]};
+}
+
+function speech(name, index, text, notes, id) {
+  const line = el("div", null, "speech");
+  line.append(words(text, notes, id));
+  const gloss = god && data.answer?.gloss?.[name]?.[index]?.zh;
+  if (gloss) {
+    if (data.answer.liar === name) line.classList.add("lie");
+    else if (data.answer.muddle === name && gloss.startsWith("（说错的）")) line.classList.add("muddle");
+    line.append(el("p", gloss, "gloss"));
+  }
+  return line;
+}
+
+function renderHistory(history, notes, currentStep) {
+  const messages = document.createDocumentFragment();
+  let active;
+  for (const {step, index} of history) {
+    const message = el("article", null, "message");
+    const avatar = el("span", Array.from(step.name)[0], "avatar");
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.style.setProperty("--avatar", castColors.get(step.name));
+    const body = el("div", null, "message-body");
+    const line = speech(step.name, step.line - 1, step.text, notes, "history-" + index);
+    const speaker = el("p", step.name, "speaker");
+    if (index === history.at(-1).index && ["listen", "note"].includes(currentStep?.kind)) {
+      speaker.append(el("span", "刚听到", "just-heard"));
+      line.classList.add("active");
+      if (currentStep === step) active = line;
+    }
+    body.append(speaker, line);
+    message.append(avatar, body);
+    messages.append(message);
+  }
+  if (history.length === 0) messages.append(el("p", "还没有听到台词", "details"));
+  $("history").replaceChildren(messages);
+  return active;
+}
+
+function renderMeanings(inventory, notes) {
+  const claims = new Map();
+  for (const [word, guesses] of notes) {
+    const guess = guesses.at(-1);
+    if (!claims.has(guess)) claims.set(guess, []);
+    claims.get(guess).push(word);
+  }
+  const groups = [
+    {label: "基础词", values: ["我", "有"]},
+    {label: "关系", values: inventory.relations},
+    ...inventory.axes,
+  ];
+  $("meanings").replaceChildren(...groups.map(({label, values}) => {
+    const group = el("section", null, "meaning-group");
+    group.append(el("h4", label));
+    for (const meaning of values) {
+      const entry = el("span", activePlayer() ? null : meaning, "meaning");
+      if (activePlayer()) {
+        const label = token(meaning);
+        label.classList.add("meaning-word");
+        entry.append(label);
+      }
+      for (const claimed of claims.get(meaning) ?? []) entry.append(token(claimed));
+      group.append(entry);
+    }
+    return group;
+  }));
+}
+
+function renderCast(rd, heard, notes) {
+  const cast = document.createDocumentFragment();
+  for (const person of rd.cast) {
+    const card = el("article", null, "person");
+    const identity = el("div", null, "identity");
+    const total = rd.utterances[person.name]?.length ?? 0;
+    const heardLines = heard.get(person.name);
+    const count = (heardLines?.size ?? 0) + " / " + total + " 句";
+    identity.append(el("h4", person.name, "speaker"), el("span", person.role, "role"));
+    if (!activePlayer()) identity.append(el("span", "已听 " + count, "count heard-count"));
+    card.append(identity, el("p", [person.action, person.item_text || "看不见"].filter(Boolean).join(" · "), "details"));
+    if (activePlayer()) {
+      const actions = el("div", null, "player-actions");
+      const listen = actionButton("已听 " + count, "listen", person.name);
+      listen.setAttribute("aria-label", person.name + " · 已听 " + count);
+      const confirm = data.player.pending === person.name;
+      const give = actionButton(confirm ? "确定交给" : "交给他", "give", person.name);
+      give.setAttribute("aria-label", (confirm ? "确定交给 " : "交给 ") + person.name);
+      give.dataset.confirm = String(confirm);
+      actions.append(listen, give);
+      card.append(actions);
+    }
+    if (god) {
+      const answer = data.answer;
+      const roles = [[answer.target, "正确的人"], [answer.liar, "骗子"], [answer.muddle, "前后矛盾"]]
+        .filter(([name]) => name === person.name).map(([, label]) => label);
+      if (roles.length) card.append(el("p", roles.join(" · "), "identities"));
+      const extras = el("details", null, "unheard");
+      extras.append(el("summary", "未听过的台词"));
+      rd.utterances[person.name]?.forEach((text, index) => {
+        if (!heardLines?.has(index)) extras.append(speech(person.name, index, text, notes, "extra-" + person.name + "-" + index));
+      });
+      if (extras.children.length > 1) card.append(extras);
+    }
+    cast.append(card);
+  }
+  $("cast").replaceChildren(cast);
+}
+
+function renderScene(step) {
+  const scene = $("scene");
+  const finished = data.over && cursor === data.steps.length
+    && (step?.kind === "timeout" || (step?.kind === "give" && step.confirm) || !step);
+  scene.hidden = step?.kind !== "give" && !finished;
+  scene.className = "scene";
+  if (scene.hidden) {
+    scene.replaceChildren();
+    return;
+  }
+  if (!finished) {
+    scene.replaceChildren(el("h2", "它走向了 " + step.name + "……"));
+    if (step.changed_mind) scene.append(el("p", "改主意了！"));
+    return;
+  }
+  const right = ["right", "correct"].includes(data.ending);
+  const result = right ? "答对 ✅" : data.ending === "blind" ? "已交出" : "答错 ❌";
+  scene.classList.add(right ? "right" : "wrong");
+  if (data.ending === "timeout") {
+    const timeout = data.ending_text.match(/^【结局 · (.+)】$/m)?.[1] ?? "时间到了";
+    scene.replaceChildren(el("h2", timeout + "……"), el("p", data.ending_text), el("p", result));
+  } else {
+    scene.replaceChildren(el("h2", result), el("p", data.ending_text));
+  }
+  if (!right && data.ending !== "blind") {
+    const answer = data.answer;
+    scene.append(el("p", "正确的人：" + answer.target + " · " + (answer.liar ? "骗子：" + answer.liar : "这局没有骗子")));
+  }
+}
+
+function renderControls(step) {
+  const live = !data.over;
+  const total = data.steps.length;
+  const locked = live || following;
+  $("mode").textContent = activePlayer() ? "游玩中" : live ? "直播中" : "回放";
+  $("mode").classList.toggle("live", live && !playerPage);
+  $("god").hidden = activePlayer();
+  $("god").disabled = live;
+  $("god").textContent = live ? "上帝视角 · 结束后解锁" : "上帝视角";
+  $("god").setAttribute("aria-pressed", String(god));
+  $("position").max = total;
+  $("position").value = cursor;
+  $("position").disabled = locked || total === 0;
+  $("position").setAttribute("aria-valuetext", "第 " + cursor + " 步，共 " + total + " 步");
+  $("step-count").value = cursor + " / " + total;
+  $("previous").disabled = locked || cursor === 0;
+  $("next").disabled = locked || cursor >= total;
+  $("play").disabled = locked || total === 0;
+  $("play").textContent = locked ? "跟随直播" : playing ? "Ⅱ 暂停"
+    : cursor === total && total > 0 ? "↻ 重播" : "▶︎ 播放";
+  let activity = "开场";
+  if (step?.kind === "note") activity = step.guess === null ? "清除笔记 · " + step.word
+    : "笔记 · " + step.word + "：" + step.guess;
+  if (step?.kind === "listen") activity = step.line == null ? step.name + " 没开口" : "听 " + step.name + " · 第 " + step.line + " 句";
+  if (step?.kind === "give") activity = step.confirm ? "交给 " + step.name : "走向 " + step.name;
+  if (step?.kind === "timeout") activity = "来不及交出";
+  if (pollError) activity = "连接中断，正在重试…";
+  if ($("activity").textContent !== activity) $("activity").textContent = activity;
+}
+
+function render(scroll = false) {
+  const {round: rd} = data;
+  castColors = new Map(rd.cast.map(({name}, index) => [name, "var(--avatar-" + (index % 6 + 1) + ")"]));
+  const {heard, notes, history, ticks, step} = frame();
+  $("title").textContent = data.title;
+  document.title = data.title + (activePlayer() ? " · 游玩" : " · 观战与回放");
+  $("clue-label").textContent = rd.sender + " 留下的" + rd.text.clue_name;
+  $("clue").replaceChildren(words(rd.clue, notes, "clue"));
+  $("translation").hidden = !god;
+  $("translation").textContent = god ? data.clue_translation + " · 正确的人：" + data.answer.target : "";
+  $("hints").replaceChildren(...(rd.hints ?? []).map((hint) => {
+    const text = (rd.text.hint_text || "{a} 是 {b} 的{rel}。").replace(/\{(a|b|rel)\}/g, (_, key) => hint[key]);
+    return el("p", text, "hint");
+  }));
+  const spent = activePlayer() ? data.player.ticks : ticks;
+  const remaining = Math.max(0, data.time_limit - spent);
+  $("clock").max = data.time_limit;
+  $("clock").value = remaining;
+  $("clock-count").textContent = "剩 " + remaining + " 句";
+  const active = renderHistory(history, notes, step);
+  renderMeanings(rd.inventory, notes);
+  renderCast(rd, heard, notes);
+  renderUnheard(rd);
+  $("game").classList.toggle("has-selection", selected !== null);
+  $("game").classList.toggle("approaching", step?.kind === "give" && !step.confirm);
+  renderScene(step);
+  renderControls(step);
+  if (scroll) {
+    const focus = $("scene").hidden ? active : $("scene");
+    focus?.scrollIntoView({block: "nearest", behavior: reducedMotion.matches ? "instant" : "smooth"});
+  }
+}
+
+function pause() {
+  playing = false;
+  clearTimeout(timer);
+  timer = null;
+}
+
+function delay() {
+  const step = data.steps[cursor - 1];
+  return baseDelay + (step?.kind === "give" && !step.confirm ? suspenseDelay : 0);
+}
+
+function advance() {
+  if (timer !== null || (!playing && !following) || cursor >= data.steps.length) return;
+  timer = setTimeout(() => {
+    timer = null;
+    cursor += 1;
+    displayedAt = Date.now();
+    if (cursor === data.steps.length) {
+      playing = false;
+      if (data.over) following = false;
+    }
+    render(true);
+    advance();
+  }, Math.max(0, delay() - (following ? Date.now() - displayedAt : 0)));
+}
+
+function seek(to) {
+  if (!data.over || following) return;
+  pause();
+  cursor = Math.max(0, Math.min(data.steps.length, to));
+  render(true);
+}
+
+$("previous").onclick = () => seek(cursor - 1);
+$("next").onclick = () => seek(cursor + 1);
+$("position").oninput = (event) => seek(Number(event.currentTarget.value));
+$("play").onclick = () => {
+  if (playing) {
+    pause();
+  } else {
+    if (cursor >= data.steps.length) cursor = 0;
+    playing = true;
+    advance();
+  }
+  render();
+};
+$("god").onclick = () => {
+  if (!data.over) return;
+  god = !god;
+  render();
+};
+$("game").addEventListener("click", (event) => {
+  if (activePlayer()) {
+    const action = event.target.closest("[data-action]");
+    if (action) {
+      const {action: kind, name, line, confirm} = action.dataset;
+      const move = {action: kind, name};
+      if (line) move.line = Number(line);
+      if (kind === "give") move.confirm = confirm === "true";
+      playAction(move);
+    } else {
+      const word = event.target.closest(".token")?.dataset.word;
+      if (word) openNoteDialog(word);
+    }
+    return;
+  }
+  const marker = event.target.closest(".note-marker");
+  if (marker) {
+    const id = marker.dataset.note;
+    openNote = openNote === id ? null : id;
+    const extra = marker.closest("details");
+    const extraName = extra?.closest(".person")?.querySelector("h4").textContent;
+    render();
+    if (extraName) {
+      for (const card of $("cast").children) {
+        if (card.querySelector("h4").textContent === extraName) card.querySelector("details").open = true;
+      }
+    }
+    for (const button of $("game").querySelectorAll(".note-marker")) {
+      if (button.dataset.note === id) button.focus({preventScroll: true});
+    }
+    return;
+  }
+  const button = event.target.closest(".token");
+  if (!button) return;
+  selected = selected === button.dataset.word ? null : button.dataset.word;
+  $("game").classList.toggle("has-selection", selected !== null);
+  for (const token of $("game").querySelectorAll(".token")) {
+    token.setAttribute("aria-pressed", String(token.dataset.word === selected));
+  }
+});
+
+// Use the same endpoint for the first snapshot and every live update.
+const dataUrl = path + "/data";
+let fetching = false;
+let refreshTimer;
+
+async function refresh() {
+  if (fetching) return;
+  fetching = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(dataUrl, {cache: "no-store", signal: controller.signal});
+    if (response.status === 404) {
+      clearInterval(refreshTimer);
+      pause();
+      $("game").hidden = true;
+      $("controls").hidden = true;
+      $("error").textContent = "找不到这局游戏。";
+      $("error").hidden = false;
+      return;
+    }
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const next = await response.json();
+    if (playerPage) {
+      applyPlayer(next, next.over);
+      return;
+    }
+    const first = !data;
+    const redraw = first || pollError || data.over !== next.over;
+    pollError = false;
+    data = next;
+    if (first) {
+      following = !data.over;
+      cursor = following ? data.steps.length : 0;
+      displayedAt = Date.now();
+      $("error").hidden = true;
+      $("game").hidden = false;
+      $("controls").hidden = false;
+    }
+    if (data.over) {
+      clearInterval(refreshTimer);
+      if (cursor >= data.steps.length) following = false;
+    }
+    if (redraw) render(first && following);
+    else if (following) renderControls(data.steps[cursor - 1]);
+    advance();
+  } catch {
+    pollError = true;
+    if (playerPage) {
+      $("error").textContent = "暂时无法载入这局游戏，请刷新后再试。";
+      $("error").hidden = false;
+    } else if (data) renderControls(data.steps[cursor - 1]);
+    else $("error").textContent = "暂时无法载入这局游戏，正在重试…";
+  } finally {
+    clearTimeout(timeout);
+    fetching = false;
+  }
+}
+
+function actionButton(text, action, name) {
+  const button = el("button", text, action === "listen" ? "listen-action" : "");
+  button.type = "button";
+  button.dataset.action = action;
+  button.dataset.name = name;
+  button.disabled = mutating || (action === "listen" && data.player.ticks >= data.time_limit);
+  return button;
+}
+
+function renderUnheard(rd) {
+  const entries = document.createDocumentFragment();
+  if (activePlayer()) {
+    for (const {name} of rd.cast) {
+      rd.utterances[name]?.forEach((text, index) => {
+        if (text !== null) return;
+        const count = data.utterance_meta[name][index].n_words;
+        const button = actionButton(name + " · 第 " + (index + 1) + " 句 · " + count + " 词", "listen", name);
+        button.dataset.line = index + 1;
+        button.classList.add("unheard-line");
+        entries.append(button);
+      });
+    }
+  }
+  $("unheard-lines").replaceChildren(entries);
+}
+
+function applyPlayer(next, scroll) {
+  const first = !data;
+  data = next;
+  cursor = data.steps.length;
+  if (data.over) god = true;
+  $("error").hidden = true;
+  $("game").hidden = false;
+  $("controls").hidden = !data.over;
+  $("player-info").hidden = false;
+  $("watch-link").href = "/replay/" + data.replay_id;
+  $("rules-text").textContent = data.player.rules.join("\n");
+  if ((first && data.over) || (data.over && scroll)) $("rules").open = false;
+  document.body.classList.toggle("human-active", !data.over);
+  if (data.over && $("note-dialog").open) $("note-dialog").close();
+  render(scroll);
+}
+
+async function post(url, body) {
+  const response = await fetch(url, {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body), cache: "no-store",
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || "操作失败，请重试。");
+  return payload;
+}
+
+async function playAction(move) {
+  if (mutating || !activePlayer()) return false;
+  mutating = true;
+  $("player-status").textContent = "";
+  for (const button of $("game").querySelectorAll("[data-action]:enabled")) button.disabled = true;
+  try {
+    const next = await post(path + "/action", move);
+    mutating = false;
+    applyPlayer(next, next.over || move.action === "listen");
+    if (move.action === "give" && !next.over) $("player-status").textContent = "你走向了 " + move.name + "。";
+    return true;
+  } catch (error) {
+    $("player-status").textContent = error.message;
+    if ($("note-dialog").open) $("note-status").textContent = error.message;
+    await refresh();
+    return false;
+  } finally {
+    mutating = false;
+    if (activePlayer()) {
+      for (const button of $("game").querySelectorAll("[data-action]")) {
+        button.disabled = button.dataset.action === "listen" && data.player.ticks >= data.time_limit;
+      }
+    }
+  }
+}
+
+function openNoteDialog(word) {
+  if (mutating) return;
+  noteWord = word;
+  $("note-title").textContent = "记笔记 · " + word;
+  $("guess").value = Object.hasOwn(data.player.notes, word) ? data.player.notes[word] : "";
+  $("note-status").textContent = "";
+  $("note-dialog").showModal();
+}
+
+async function saveNote(clear) {
+  const guess = $("guess").value.trim();
+  if (!guess) clear = true;
+  if (await playAction({action: "note", word: noteWord, ...(clear ? {clear} : {guess})})) {
+    $("note-dialog").close();
+  }
+}
+
+$("note-form").onsubmit = (event) => {
+  event.preventDefault();
+  saveNote(false);
+};
+$("clear-note").onclick = () => saveNote(true);
+$("cancel-note").onclick = () => $("note-dialog").close();
+
+function playToken() {
+  // 要邀请码的服务器：/join 给的网址带 ?token=…；记在这台设备上，下次开局不用再带
+  const fromUrl = new URLSearchParams(location.search).get("token");
+  try {
+    if (fromUrl) localStorage.setItem("listen-token", fromUrl);
+    return fromUrl || localStorage.getItem("listen-token");
+  } catch {
+    return fromUrl;
+  }
+}
+
+async function setup() {
+  try {
+    const response = await fetch("/play/options", {cache: "no-store"});
+    if (!response.ok) throw new Error("无法载入开局选项。");
+    const {themes} = await response.json();
+    const select = $("setup-form").elements.theme;
+    for (const {id, title} of themes) select.add(new Option(title, id));
+    $("error").hidden = true;
+    $("setup").hidden = false;
+    $("start-game").disabled = false;
+  } catch {
+    $("error").textContent = "暂时无法载入开局选项，请刷新后再试。";
+  }
+}
+
+$("setup-form").onsubmit = async (event) => {
+  event.preventDefault();
+  $("start-game").disabled = true;
+  $("setup-status").textContent = "正在开局…";
+  try {
+    const options = Object.fromEntries(new FormData(event.currentTarget));
+    const token = playToken();
+    if (token) options.token = token;
+    const {url} = await post("/play", options);
+    location.assign(url);
+  } catch (error) {
+    $("setup-status").textContent = error.message;
+    $("start-game").disabled = false;
+  }
+};
+
+if (setupPage) {
+  document.title = "听话找人 · 开局";
+  document.body.classList.add("human-active");
+  setup();
+} else {
+  if (!playerPage) refreshTimer = setInterval(refresh, 3000);
+  refresh();
+}
+</script>
+</body>
+</html>

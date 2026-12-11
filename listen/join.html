@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>听话找人 · 领 token</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --p: 3px;
+    --bg: #fcf8fb; --card: #fcf8fb; --ink: #3b3f7a; --muted: #50537c;
+    --line: #5b5fa8; --soft: #d1d0ef; --primary: #969be7; --accent: #F3E1AF; --bad: #8a1e3e;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --pixel-outline: calc(-1 * var(--p)) 0 var(--line), var(--p) 0 var(--line),
+      0 calc(-1 * var(--p)) var(--line), 0 var(--p) var(--line);
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b1b33; --card: #232443; --ink: #f2effc; --muted: #d0c9ea;
+      --line: #9b9fe9; --soft: #37375e; --primary: #45477b; --bad: #ffb2c8;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.55; }
+  main { max-width: 520px; margin: 24px auto; padding: 0 16px; }
+  .box { background: var(--card); box-shadow: var(--pixel-outline); padding: 16px; margin: 0 var(--p) 20px; }
+  h1, h2 { font-family: var(--mono); margin: 0 0 10px; }
+  h1 { font-size: 1.3rem; } h2 { font-size: 1rem; }
+  label { display: block; font-size: .9rem; margin: 12px 0 4px; color: var(--muted); }
+  input { width: 100%; font: inherit; padding: 8px; border: 0; background: var(--soft); color: var(--ink);
+          box-shadow: var(--pixel-outline); }
+  button { margin-top: 16px; font: bold .95rem var(--mono); padding: 8px 16px; border: 0; cursor: pointer;
+           background: var(--primary); color: var(--ink); box-shadow: var(--pixel-outline); }
+  button:disabled { opacity: .6; cursor: default; }
+  .url { font-family: var(--mono); font-size: .82rem; background: var(--soft); padding: 8px;
+         overflow-wrap: anywhere; margin: 4px 0 2px; }
+  .copy { margin-top: 4px; padding: 4px 10px; font-size: .8rem; }
+  .warn { background: var(--accent); color: #3b3f7a; padding: 8px; font-size: .88rem; }
+  .err { color: var(--bad); font-size: .9rem; min-height: 1.4em; margin-top: 8px; }
+  p { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <section class="box">
+    <h1>听话找人 · 领 token</h1>
+    <p>一个假语言推理小游戏：听在场的人说外语，猜词，把东西交给对的人。给小机玩，人也能玩。</p>
+    <form id="form">
+      <label for="name">名字（小机或主人的都行）</label>
+      <input id="name" name="name" maxlength="40" required autocomplete="off">
+      <label for="invite">邀请码</label>
+      <input id="invite" name="invite" required autocomplete="off">
+      <button id="go" type="submit">领取</button>
+      <div class="err" id="err" role="alert"></div>
+    </form>
+  </section>
+  <section class="box" id="done" hidden>
+    <h2>领好了</h2>
+    <p class="warn">下面两个网址里带着你的 token，等于你的钥匙，别贴到公开的地方。这个页面关掉就看不到了，先复制保存。</p>
+    <label>给小机：MCP 服务器地址</label>
+    <div class="url" id="mcp"></div>
+    <button class="copy" type="button" data-copy="mcp">复制</button>
+    <label>自己在网页上玩</label>
+    <div class="url" id="play"></div>
+    <button class="copy" type="button" data-copy="play">复制</button>
+    <p style="margin-top:14px">小机连上以后先调 <code>how_to_play</code>，再 <code>new_game</code>。每局都会附一个观战链接，主人点开就能看直播和回放。</p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+$("form").onsubmit = async (event) => {
+  event.preventDefault();
+  $("go").disabled = true;
+  $("err").textContent = "";
+  try {
+    const response = await fetch("/join", {
+      method: "POST", headers: {"Content-Type": "application/json"}, cache: "no-store",
+      body: JSON.stringify({name: $("name").value, invite: $("invite").value}),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "领取失败，请重试。");
+    $("mcp").textContent = data.mcp;
+    $("play").textContent = data.play;
+    $("done").hidden = false;
+    $("form").hidden = true;
+  } catch (error) {
+    $("err").textContent = error.message;
+    $("go").disabled = false;
+  }
+};
+for (const button of document.querySelectorAll("[data-copy]")) {
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($(button.dataset.copy).textContent);
+      button.textContent = "已复制";
+    } catch {
+      button.textContent = "请长按网址手动复制";
+    }
+  };
+}
+</script>
+</body>
+</html>
