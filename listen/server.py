@@ -49,7 +49,7 @@ HOW_TO_PLAY = """《听话找人》—— 给小机玩的假语言推理游戏�
 有人走之前留下一句外语线索（信封、密令……），指向在场的某个人。没人告诉你词义，你只能听在场的人说话，从用法里猜词，在时间耗尽前把东西交给对的人。
 
 流程：
-1. new_game 开一局（可选 theme 主题、level 难度 easy/normal/hard），私下保留 game_id，要分享就用观战链接
+1. new_game 开一局（可选 theme 主题、level 难度 easy/normal/hard/expert），私下保留 game_id，要分享就用观战链接
 2. look 看场景、线索、在场的人、听过的台词（免费）。规则卡全文开局给一次，之后要再看用 look full=true
 3. listen 听某人说一句（花一格时间）。look 里标着每人有几句、每句几个词；可以用 line 挑第几句听，不挑就听他下一句没听过的
 4. note / notes 记笔记（免费）
@@ -57,17 +57,22 @@ HOW_TO_PLAY = """《听话找人》—— 给小机玩的假语言推理游戏�
 
 规则卡在 look 里，务必读完：句子只有三种，词序每局都不同；每人只带一样东西；除非规则卡说有花样（骗子、前后矛盾），大家都说真话。
 困难档听不完所有人的话，要自己决定先听谁。
-每局都由解题器验过：只靠听到的话一定推得出唯一答案。"""
+每局都由解题器验过：只靠听到的话一定推得出唯一答案。
+
+写程序来玩的话：每个工具的返回除了文字，还带 structuredContent（JSON）：game_id、ticks 已用格数、time_limit、
+remaining 还能听几句、over 结束没有、ending、gave_to；new_game 另有 replay 观战链接。出错时 isError=true，
+structuredContent.error 是 "generating"（正在给别人出题，等 retry_after 秒用同样参数再调）、"invalid"（参数不对）或 "failed"。
+new_game 每调一次就开一局新的，不会去重；没拿到 game_id 别盲目重试。note 是草稿纸，不检查内容，同一个词再记会覆盖。"""
 
 TOOLS = [
     {"name": "how_to_play", "description": "游戏说明。第一次玩先看这个。",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_themes", "description": "列出可选主题。",
      "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "new_game", "description": "开一局新游戏，返回私用 game_id、观战链接和开场画面。对局工具都要带 game_id。",
+    {"name": "new_game", "description": "开一局新游戏，返回私用 game_id、观战链接和开场画面。对局工具都要带 game_id。每调一次就开一局新的（不去重）。",
      "inputSchema": {"type": "object", "properties": {
          "theme": {"type": "string", "description": "主题 id，见 list_themes；不填随机"},
-         "level": {"type": "string", "enum": ["easy", "normal", "hard"], "description": "难度，默认 easy"},
+         "level": {"type": "string", "enum": ["easy", "normal", "hard", "expert"], "description": "难度，默认 easy；expert 给推理很强的小机"},
          "alphabet": {"type": "string", "enum": ["hanzi", "symbol", "emoji"],
                       "description": "外语词长什么样：hanzi 汉字音译（默认）、symbol 符号、emoji 表情"}}}},
     {"name": "look", "description": "看场景、线索、在场的人、听过的台词、剩余时间和观战链接。免费。规则卡全文只在开局给一次，之后要再看加 full=true。",
@@ -79,7 +84,7 @@ TOOLS = [
          "game_id": {"type": "string"}, "name": {"type": "string", "description": "在场的人名"},
          "line": {"type": "integer", "description": "第几句（从 1 数，可选）；不填就听他下一句没听过的。超出范围会报错，不花时间"}},
          "required": ["game_id", "name"]}},
-    {"name": "note", "description": "用 guess 记一条笔记，或用 clear=true 清除这个词的笔记。免费。",
+    {"name": "note", "description": "用 guess 记一条笔记，或用 clear=true 清除这个词的笔记。免费。草稿纸：不检查内容，同一个词再记会覆盖。",
      "inputSchema": {"type": "object", "properties": {
          "game_id": {"type": "string"}, "word": {"type": "string"}, "guess": {"type": "string"},
          "clear": {"type": "boolean"}}, "required": ["game_id", "word"]}},
@@ -201,21 +206,14 @@ def new_game(args, owner=None):
     if theme not in ids:
         raise ValueError("没有这个主题。可选：" + "、".join(ids))
     level = args.get("level") or "easy"
-    if level not in gen.LEVELS:
-        raise ValueError("难度只有 easy / normal / hard")
+    L = gen.level_params(level)
     alphabet = args.get("alphabet") or "hanzi"
     if alphabet not in ("hanzi", "symbol", "emoji"):
         raise ValueError("alphabet 只有 hanzi / symbol / emoji")
-    L = gen.LEVELS[level]
     if not GENERATION_SLOT.acquire(blocking=False):
         raise GenerationBusy("正在为另一局出题，请稍后再试。")
     try:
-        pub, ans, _, _, _ = gen.generate(theme, None, alphabet, L["people"], L["decoys"],
-                                         tries=3000, rel_decoys=L["rel_decoys"],
-                                         timing=L["timing"], chatter=L.get("chatter", 0.0),
-                                         p_dir=L.get("p_dir", 0.0), liar_rule=L.get("liar_rule"),
-                                         p_liar=L.get("p_liar", 0.0), tricks=L.get("tricks"),
-                                         p_trick=L.get("p_trick", 0.0),
+        pub, ans, _, _, _ = gen.generate(theme, None, alphabet, tries=3000, **L,
                                          force=FORCE_TRICK if L.get("tricks") else None)
     finally:
         GENERATION_SLOT.release()
@@ -254,15 +252,32 @@ def play_data(gid):
         return view
 
 
-def tool(name, args, *, web=False, confirm=None, owner=None, base=""):
+def status(gid, rd, st):
+    """给程序读的局面状态：MCP 的 structuredContent。文字照旧给小机读，这份给它的代码读。"""
+    limit = engine.time_limit(rd)
+    return {"game_id": gid, "ticks": st["ticks"], "time_limit": limit,
+            "remaining": max(0, limit - st["ticks"]), "time_warned": bool(st.get("time_warned")),
+            "over": bool(st["over"]), "ending": st.get("ending"), "gave_to": st.get("gave_to"),
+            "pending_give": st.get("pending")}
+
+
+def tool(name, args, **kw):
+    return tool_result(name, args, **kw)[0]
+
+
+def tool_result(name, args, *, web=False, confirm=None, owner=None, base=""):
+    """返回 (给小机读的文字, 给程序读的 dict)。"""
     if name == "how_to_play":
-        return HOW_TO_PLAY
+        return HOW_TO_PLAY, {}
     if name == "list_themes":
-        return "\n".join(f"{i}：《{t}》，随身物 = {ax}" for i, t, ax in themes())
+        ts = themes()
+        return "\n".join(f"{i}：《{t}》，随身物 = {ax}" for i, t, ax in ts), {"themes": [i for i, _, _ in ts]}
     if name == "new_game":
         gid, link, pub, st = new_game(args, owner)
+        data = status(gid, pub, st) | {"theme": pub["theme"], "level": args.get("level") or "easy",
+                                       "replay": f"{base}{link}"}
         return (f"game_id: {gid}（主题 {pub['theme']}，难度 {args.get('level') or 'easy'}）"
-                f"\n观战：{base}{link}\n\n" + engine.look_text(pub, st))
+                f"\n观战：{base}{link}\n\n" + engine.look_text(pub, st)), data
 
     if name not in ("look", "notes", "listen", "note", "give"):
         raise ValueError(f"没有这个工具：{name}。可用的：" + "、".join(t["name"] for t in TOOLS))
@@ -285,9 +300,11 @@ def tool(name, args, *, web=False, confirm=None, owner=None, base=""):
                         st["card_shown"] = True
                         c.execute("UPDATE games SET state=? WHERE id=?", (json.dumps(st, ensure_ascii=False), gid))
                     link = replay_link(c, gid)
-                return engine.look_text(rd, st, full=full) + f"\n\n观战：{base}{link}"
+                return (engine.look_text(rd, st, full=full) + f"\n\n观战：{base}{link}",
+                        status(gid, rd, st) | {"replay": f"{base}{link}"})
             if name == "notes":
-                return "\n".join(f"{w}：{g}" for w, g in st["notes"].items()) or "笔记还是空白的。"
+                return ("\n".join(f"{w}：{g}" for w, g in st["notes"].items()) or "笔记还是空白的。",
+                        status(gid, rd, st) | {"notes": dict(st["notes"])})
             if name == "listen":
                 who = sarg(args, "name")
                 if not who:
@@ -342,7 +359,7 @@ def tool(name, args, *, web=False, confirm=None, owner=None, base=""):
                 raise ValueError(f"没有这个工具：{name}")
             with c:
                 save(c, gid, st, f"{name} {json.dumps(args, ensure_ascii=False)}", reply)
-            return reply
+            return reply, status(gid, rd, st)
         finally:
             c.close()
 
@@ -366,10 +383,15 @@ def handle_rpc(msg, owner=None, base=""):
     elif method == "tools/call":
         p = msg.get("params") or {}
         try:
-            text, err = tool(p.get("name", ""), p.get("arguments") or {}, owner=owner, base=base), False
+            (text, data), err = tool_result(p.get("name", ""), p.get("arguments") or {}, owner=owner, base=base), False
+        except GenerationBusy as e:       # 不是玩家做错了：等几秒用同样参数再调
+            text, err, data = str(e), True, {"error": "generating", "retry_after": 3, "message": str(e)}
         except (ValueError, RuntimeError) as e:
-            text, err = str(e), True
+            text, err, data = str(e), True, {"error": "invalid" if isinstance(e, ValueError) else "failed",
+                                             "message": str(e)}
         result = {"content": [{"type": "text", "text": text}], "isError": err}
+        if data:
+            result["structuredContent"] = data
     else:
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"unknown method {method}"}}
     return {"jsonrpc": "2.0", "id": mid, "result": result}

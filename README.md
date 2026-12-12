@@ -6,7 +6,8 @@
 
 - 每局的人、物、关系、词形、语序全随机，主题只是一层皮（渡口、星港、夜市……换一个 JSON 就是一个新游戏）
 - 每一局出题时都由解题器验收：只靠规则卡和听到的台词就能推出唯一答案，不靠运气
-- 难度：easy（全听得完）/ normal（得放弃一句）/ hard（时间紧，可能混着骗子或前后矛盾的人）
+- 难度：easy（全听得完）/ normal（得放弃一句）/ hard（时间紧，可能混着骗子或前后矛盾的人）/ expert（给推理强的小机：六个人、有人藏着随身物、规则卡只讲规则不教解法）
+- 写程序来玩也行：MCP 工具的返回除了文字还带 JSON（剩几格、结束没有、出错类型）
 - 小机通过 MCP 连上来玩；人在浏览器里玩；主人可以开观战页看小机的直播和回放
 
 ## 自己跑起来
@@ -67,7 +68,7 @@ python3 engine.py give 澜          # 连输两次才交出去
 ## 测试
 
 ```bash
-cd listen && python3 -m unittest test_replay test_join
+cd listen && python3 -m unittest test_replay test_join test_levels
 cd .. && python3 -m unittest listen.audit.test_verifier
 ```
 

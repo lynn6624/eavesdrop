@@ -72,7 +72,7 @@ def item_text(th, item):
 
 # ---------- 事实 ----------
 
-def build_facts(rng, th, n_people, n_decoys, p_visible, n_rel_decoys=0, p_dir=0.0):
+def build_facts(rng, th, n_people, n_decoys, p_visible, n_rel_decoys=0, p_dir=0.0, vis_decoy=1.0):
     k = len(th["axes"])
     names = rng.sample(th["names"], n_people + 1)
     sender, cast_names = names[0], names[1:]
@@ -147,7 +147,9 @@ def build_facts(rng, th, n_people, n_decoys, p_visible, n_rel_decoys=0, p_dir=0.
             a, b, r = rng.choice(dpairs)
             hints.append({"a": a, "b": b, "rel": r})
 
-    visible = {target, *decoys, *rel_decoys} | {p for p in others if rng.random() < p_visible}
+    # 冒认者默认看得见；vis_decoy<1（expert）时有的冒认者藏起来，只能靠他自己的「我有」去认
+    visible = {target} | {p for p in decoys + rel_decoys if vis_decoy >= 1 or rng.random() < vis_decoy} \
+        | {p for p in others if rng.random() < p_visible}
     cast = [{"name": n, "role": r, "action": a} for n, (r, a) in zip(cast_names, roles)]
     return {"sender": sender, "cast": cast, "target": target, "decoys": decoys + rel_decoys, "hints": hints,
             "items": items, "relations": relations, "visible": visible, "rel": rel}
@@ -220,10 +222,29 @@ def build_utterances(rng, f, g, lx, chatter=0.0):
             sp = a if a in honest and rng.random() < 0.5 else rng.choice([n for n in honest if n != a])
             add(sp, say_rel(g, lx, sp, a, b, r), rel_zh(a, b, r, f))
     echo = f.get("echo")
-    for p in honest:
-        # 收信人不说「我有」；说错话的人、复读的人下面单独安排，这里不再给他们加
-        if p != f["target"] and p not in (f.get("muddle"), echo) and rng.random() < 0.7:
-            add(p, say_own(g, lx, f["items"][p]), "我 有 " + " ".join(f["items"][p]))
+    # 收信人不说「我有」；说错话的人、复读的人下面单独安排，这里不再给他们加
+    reporters = [p for p in honest
+                 if p != f["target"] and p not in (f.get("muddle"), echo) and rng.random() < 0.7]
+    quiet = f.get("quiet", 0)
+    if quiet:
+        # 收信人看得见、又一定没有「我有」长句，开局又标着每句几个词：这种人太少，不听也猜得中。
+        # 让至少 quiet 个「看得见、没长句」的人（收信人算一个），收信人藏在里面。
+        loud = set(reporters) | {x for x in (liar, f.get("muddle"), echo) if x}
+        def plain():
+            return [p for p in names if p in f["visible"] and p not in loud]
+        while len(plain()) < quiet:
+            pick = [p for p in reporters if p in f["visible"]]
+            if pick:                  # 先让看得见的人少说一句「我有」
+                drop = rng.choice(pick)
+                reporters.remove(drop)
+                loud.discard(drop)
+                continue
+            hidden = [p for p in names if p not in f["visible"] and p not in loud]
+            if not hidden:
+                break
+            f["visible"].add(rng.choice(hidden))   # 再不够，就让一个本来不说「我有」的人亮出东西
+    for p in reporters:
+        add(p, say_own(g, lx, f["items"][p]), "我 有 " + " ".join(f["items"][p]))
     mud = f.get("muddle")
     if mud:
         # 前后矛盾：他先说对一句「我有……」，又说错一句（只差一条轴），两句打架
@@ -236,8 +257,15 @@ def build_utterances(rng, f, g, lx, chatter=0.0):
     if liar:
         # 骗子句句是假话：冒充收信人——谎称自己跟写信人是那种关系、带着信封上那样东西
         t_item, l_item = f["items"][f["target"]], f["items"][liar]
-        fake = t_item if t_item != l_item else tuple(
-            rng.choice([v for v in vals if v != x]) for x, vals in zip(l_item, f["axis_values"]))
+        if f.get("disguise") == "any":
+            # 冒充谁都行：多半学某个冒认者或旁人的东西，也可能随口编一样；只要不是他自己真带的
+            pool = [it for n, it in f["items"].items() if n != liar and it != l_item]
+            fake = rng.choice(pool) if pool and rng.random() < 0.7 else None
+            while fake is None or fake == l_item:
+                fake = tuple(rng.choice(vals) for vals in f["axis_values"])
+        else:
+            fake = t_item if t_item != l_item else tuple(
+                rng.choice([v for v in vals if v != x]) for x, vals in zip(l_item, f["axis_values"]))
         add(liar, say_own(g, lx, fake), "（假话）我 有 " + " ".join(fake))
         if not rel_is_true(f, liar, f["sender"], f["rel"]):      # 骗子嘴里不能漏出真话
             add(liar, say_rel(g, lx, liar, liar, f["sender"], f["rel"]),
@@ -257,9 +285,14 @@ def build_utterances(rng, f, g, lx, chatter=0.0):
 
 
 def build_round(rng, th, alphabet, n_people, n_decoys, p_visible, n_rel_decoys=0, chatter=0.0, p_dir=0.0,
-                liar_rule=None, p_liar=0.0, tricks=None, p_trick=0.0, kind="auto"):
+                liar_rule=None, p_liar=0.0, tricks=None, p_trick=0.0, kind="auto",
+                vis_decoy=1.0, expose=True, disguise="target", quiet=0):
+    """expose=False（expert）：骗子、说错话的人、复读的人不再强制看得见，谎话不能靠眼睛当场拆穿。
+    三种人用同一条规则，免得「看不看得见」泄露这局是哪种花样。
+    disguise="any"：骗子冒充的东西不一定是收信人的（不白送密令的翻译）。"""
     k = len(th["axes"])
-    f = build_facts(rng, th, n_people, n_decoys, p_visible, n_rel_decoys, p_dir)
+    f = build_facts(rng, th, n_people, n_decoys, p_visible, n_rel_decoys, p_dir, vis_decoy)
+    f["disguise"] = disguise
     g = rng.choice(list(solver.all_grammars(k)))
     lx = build_lexicon(rng, th, alphabet)
     f["rel_pool"] = [r for r in th["relations"] if r not in th.get("directed", [])]
@@ -279,20 +312,25 @@ def build_round(rng, th, alphabet, n_people, n_decoys, p_visible, n_rel_decoys=0
         pool = [p["name"] for p in f["cast"] if p["name"] != f["target"] and p["name"] not in f["decoys"]] \
             or [p["name"] for p in f["cast"] if p["name"] != f["target"]]
         f["muddle"] = rng.choice(pool)
-        f["visible"].add(f["muddle"])
+        if expose:
+            f["visible"].add(f["muddle"])
     if kind == "liar":
         # 骗子：不是收信人，也不是冒认者（免得一个人身上叠两层花样）；
         # 看得见他带的东西，这样才有机会当场拆穿
         pool = [p["name"] for p in f["cast"] if p["name"] != f["target"] and p["name"] not in f["decoys"]] \
             or [p["name"] for p in f["cast"] if p["name"] != f["target"]]
         f["liar"] = rng.choice(pool)
-        f["visible"].add(f["liar"])
+        if expose:
+            f["visible"].add(f["liar"])
     if tricks and "muddle" in tricks and kind != "muddle":
         # 前后矛盾有可能出现的局，非前后矛盾时也安排一个人复读「我有」，人选规则跟说错话的人一样
         pool = [p["name"] for p in f["cast"] if p["name"] != f["target"] and p["name"] not in f["decoys"]] \
             or [p["name"] for p in f["cast"] if p["name"] != f["target"]]
         f["echo"] = rng.choice(pool)
-        f["visible"].add(f["echo"])
+        if expose:
+            f["visible"].add(f["echo"])
+    if quiet:
+        f["quiet"] = quiet
     utt = build_utterances(rng, f, g, lx, chatter)
     t_item = f["items"][f["target"]]
     clue = say_clue(g, lx, f["rel"], t_item)
@@ -331,10 +369,14 @@ def build_round(rng, th, alphabet, n_people, n_decoys, p_visible, n_rel_decoys=0
 
 LEVELS = {
     # 在场人数、属性冒认者、关系冒认者、限时方式
-    "easy":   dict(people=4, decoys=1, rel_decoys=0, timing="loose"),
-    "normal": dict(people=5, decoys=1, rel_decoys=1, timing="minus_one", p_dir=0.4),
+    "easy":   dict(people=4, decoys=1, rel_decoys=0, timing="loose", quiet=3),
+    "normal": dict(people=5, decoys=1, rel_decoys=1, timing="minus_one", p_dir=0.4, quiet=3),
     "hard":   dict(people=5, decoys=2, rel_decoys=1, timing="tight", chatter=0.6, p_dir=0.5,
-                  tricks=["liar", "muddle"], p_trick=0.6),
+                  tricks=["liar", "muddle"], p_trick=0.6, quiet=3),
+    # 给强小机：多一个人、有人藏着随身物、关系一定有方向、时间只多给三句、花样更常见也更难当场拆穿
+    "expert": dict(people=6, decoys=2, rel_decoys=1, timing="slack", slack=3, chatter=0.6, p_dir=1.0,
+                   tricks=["liar", "muddle"], p_trick=0.8, visible=0.4, vis_decoy=0.5,
+                   expose=False, disguise="any", card="terse", quiet=3),
 }
 
 
@@ -374,7 +416,7 @@ def check(pub, ans, need_rels=False):
     return c
 
 
-def min_lines(pub, target):
+def min_lines(pub, target, lie_check=False):
     """最少听几句就能推出唯一答案（玩家可以挑任意一句听）。
 
     精确最小要枚举所有子集，太慢；这里从「全听」出发，一句一句试着拿掉，
@@ -389,7 +431,7 @@ def min_lines(pub, target):
         for n, i in subset:
             heard.setdefault(n, set()).add(i)
         # 时间预算按旧的保守算法（不利用「骗子的话必是假的」）定：多给玩家一点余量
-        got, _ = solver.solve(pub, limit=2, heard=heard, lie_check=False)
+        got, _ = solver.solve(pub, limit=2, heard=heard, lie_check=lie_check)
         return got == {target}
 
     rng = random.Random(pub["seed"])
@@ -418,7 +460,7 @@ def drop_one_ratio(pub, target):
     return good / len(lines) if lines else 0
 
 
-def set_timing(pub, ans, timing):
+def set_timing(pub, ans, timing, slack=2):
     total = sum(len(v) for v in pub["utterances"].values())
     if timing == "loose":
         pub["time_limit"] = total + 2
@@ -439,8 +481,15 @@ def set_timing(pub, ans, timing):
         ans["min_plan"] = plan
         ans["drop_one_ok"] = round(good, 2)
         return True
-    m, plan = min_lines(pub, ans["target"])
-    lim = m + max(2, (total - m) // 2)   # 比最优多一点余量，但听不完所有人
+    if timing == "slack":
+        # expert：用跟验收同样的（会利用「骗子必假」的）解题器算极小方案，再多给 slack 句。
+        # 宽松版在 expert 里常常要全听才排除得掉「谁都可能是骗子」，那样几乎出不了题
+        m, plan = min_lines(pub, ans["target"], lie_check=True)
+        lim = m + slack
+    else:
+        m, plan = min_lines(pub, ans["target"])
+    if timing != "slack":
+        lim = m + max(2, (total - m) // 2)   # 比最优多一点余量，但听不完所有人
     if lim >= total:                     # 紧不起来：得全听，没有取舍
         return False
     pub["time_limit"] = lim
@@ -450,7 +499,7 @@ def set_timing(pub, ans, timing):
 
 def generate(theme, seed=None, alphabet="hanzi", people=4, decoys=1, visible=0.6, tries=3000,
              rel_decoys=0, timing="loose", chatter=0.0, p_dir=0.0, liar_rule=None, p_liar=0.0,
-             tricks=None, p_trick=0.0, force=None):
+             tricks=None, p_trick=0.0, force=None, vis_decoy=1.0, expose=True, disguise="target", card="full", slack=2, quiet=0):
     """force：测试用，强制这局用哪种花样（"liar"/"muddle"/"none"）；规则卡照常按 tricks 写，不泄露。"""
     th = load_theme(theme) if isinstance(theme, str) else theme
     if people + 1 > len(th["names"]) or people > len(th["roles"]):
@@ -469,23 +518,43 @@ def generate(theme, seed=None, alphabet="hanzi", people=4, decoys=1, visible=0.6
         want = None if force == "none" else force
     for i in range(tries):
         pub, ans = build_round(random.Random(base + i), th, alphabet, people, decoys, visible, rel_decoys, chatter, p_dir,
-                               liar_rule, p_liar, tricks, p_trick, kind=want)
+                               liar_rule, p_liar, tricks, p_trick, kind=want,
+                               vis_decoy=vis_decoy, expose=expose, disguise=disguise, quiet=quiet)
+        if card != "full":
+            pub["card"] = card         # 规则卡写法（terse = 只讲规则、不教解法）；在验收前写上，验证器读到的就是玩家看到的卡
         c = check(pub, ans, need_rels=rel_decoys > 0)
-        if c["ok"] and set_timing(pub, ans, timing):
+        if c["ok"] and set_timing(pub, ans, timing, slack):
             return pub, ans, c, i + 1, base + i
     return None, None, None, tries, None
 
 
-def main():
+def level_params(level):
+    """一个难度档的全部出题旋钮。命令行、MCP、网页都从这里拿，免得哪边漏传新旋钮。"""
+    if level not in LEVELS:
+        raise ValueError("难度只有 " + " / ".join(LEVELS))
+    return dict(LEVELS[level])
+
+
+def cli_params(a):
+    """命令行参数 → generate 的旋钮。给了 --level 就整档照搬 LEVELS，单个旋钮参数不再生效。"""
+    if a.level:
+        return level_params(a.level)
+    tricks = [t.strip() for t in a.tricks.split(",") if t.strip()] if a.tricks else None
+    return dict(people=a.people, decoys=a.decoys, rel_decoys=a.rel_decoys, timing=a.timing, visible=a.visible,
+                chatter=a.chatter, p_dir=a.p_dir, liar_rule=a.liar_rule, p_liar=a.p_liar,
+                tricks=tricks, p_trick=a.p_trick)
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--theme", default="ferry", help="themes/ 里的主题名")
-    ap.add_argument("--level", choices=list(LEVELS), help="难度档；给了就覆盖下面几个旋钮")
+    ap.add_argument("--level", choices=list(LEVELS), help="难度档；给了就整档照搬 LEVELS，下面的单个旋钮不再生效")
     ap.add_argument("--seed", type=int)
     ap.add_argument("--alphabet", choices=("hanzi", "symbol", "emoji"), default="hanzi")
     ap.add_argument("--people", type=int, default=4)
     ap.add_argument("--decoys", type=int, default=1)
     ap.add_argument("--rel-decoys", type=int, default=0)
-    ap.add_argument("--timing", choices=("loose", "exact", "minus_one", "tight"), default="loose")
+    ap.add_argument("--timing", choices=("loose", "exact", "minus_one", "tight", "slack"), default="loose")
     ap.add_argument("--visible", type=float, default=0.6)
     ap.add_argument("--chatter", type=float, default=0.0, help="闲话量 0～1：话越多越能挑着听")
     ap.add_argument("--p-dir", type=float, default=0.0, help="目标关系是有方向关系（姐姐/师傅…）的概率")
@@ -497,37 +566,25 @@ def main():
     ap.add_argument("--out", default=str(HERE / "round.json"))
     ap.add_argument("--answer", default=str(HERE / "answer.json"))
     ap.add_argument("--stats", action="store_true", help="只统计合格率，不写文件")
-    a = ap.parse_args()
-    if a.level:
-        L = LEVELS[a.level]
-        a.people, a.decoys, a.rel_decoys, a.timing = L["people"], L["decoys"], L["rel_decoys"], L["timing"]
-        a.chatter = L.get("chatter", 0.0)
-        a.p_dir = L.get("p_dir", 0.0)
-        a.liar_rule, a.p_liar = L.get("liar_rule"), L.get("p_liar", 0.0)
-        a.tricks, a.p_trick = L.get("tricks"), L.get("p_trick", 0.0)
-    elif a.tricks:
-        a.tricks = [t.strip() for t in a.tricks.split(",") if t.strip()]
+    a = ap.parse_args(argv)
+    kw = cli_params(a)
     th = load_theme(a.theme)
 
     if a.stats:
+        # 每个草稿都走 generate(tries=1)：和正式出题同一条路（选花样、规则卡写法、限时），只是不重试
         base = a.seed if a.seed is not None else random.randrange(1 << 30)
         ok = 0
         kinds = {"无花样": 0, "骗子": 0, "前后矛盾": 0}
         for i in range(a.tries):
-            pub, ans = build_round(random.Random(base + i), th, a.alphabet, a.people, a.decoys, a.visible, a.rel_decoys, a.chatter, a.p_dir,
-                                   a.liar_rule, a.p_liar, a.tricks, a.p_trick)
-            c = check(pub, ans, need_rels=a.rel_decoys > 0)
-            good = c["ok"] and set_timing(pub, ans, a.timing)
-            ok += good
-            if good:
+            pub, ans, _, _, _ = generate(th, base + i, a.alphabet, tries=1, **kw)
+            if pub:
+                ok += 1
                 kinds["骗子" if ans.get("liar") else "前后矛盾" if ans.get("muddle") else "无花样"] += 1
-        extra = "（" + "、".join(f"{k} {v}" for k, v in kinds.items()) + "）" if (a.tricks or a.liar_rule) else ""
+        extra = "（" + "、".join(f"{k} {v}" for k, v in kinds.items()) + "）" if (kw.get("tricks") or kw.get("liar_rule")) else ""
         print(f"[{th['title']}] {a.tries} 局：合格 {ok}{extra}")
         return
 
-    pub, ans, c, n, seed = generate(th, a.seed, a.alphabet, a.people, a.decoys, a.visible, a.tries,
-                                    a.rel_decoys, a.timing, a.chatter, a.p_dir, a.liar_rule, a.p_liar,
-                                    a.tricks, a.p_trick)
+    pub, ans, c, n, seed = generate(th, a.seed, a.alphabet, tries=a.tries, **kw)
     if not pub:
         print(f"{a.tries} 次都不合格 —— 约束太紧或者线索不足，得改参数。")
         return

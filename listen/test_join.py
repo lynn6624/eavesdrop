@@ -124,6 +124,35 @@ class JoinTests(unittest.TestCase):
         self.assertEqual(code, 400)
         self.assertIn("不需要 token", body["error"])
 
+    def test_structured_content(self):
+        server.INVITE = None
+        code, body = self.rpc("new_game", {"theme": "ferry", "level": "hard"})
+        data = body["result"]["structuredContent"]
+        gid = data["game_id"]
+        self.assertIn(gid, body["result"]["content"][0]["text"])
+        self.assertEqual((data["ticks"], data["remaining"], data["over"]), (0, data["time_limit"], False))
+        self.assertIn("/replay/r_", data["replay"])
+        with closing(server.db()) as c:
+            who = server.load(c, gid)[0]["cast"][0]["name"]
+        _, body = self.rpc("listen", {"game_id": gid, "name": who})
+        after = body["result"]["structuredContent"]
+        self.assertEqual((after["ticks"], after["remaining"]), (1, data["time_limit"] - 1))
+        _, body = self.rpc("look", {"game_id": gid})
+        self.assertEqual(body["result"]["structuredContent"]["remaining"], data["time_limit"] - 1)
+        # 出错：参数不对
+        _, body = self.rpc("listen", {"game_id": gid, "name": "不存在的人"})
+        self.assertTrue(body["result"]["isError"])
+        self.assertEqual(body["result"]["structuredContent"]["error"], "invalid")
+        # 正在给别人出题
+        self.assertTrue(server.GENERATION_SLOT.acquire(blocking=False))
+        try:
+            _, body = self.rpc("new_game", {"theme": "ferry"})
+        finally:
+            server.GENERATION_SLOT.release()
+        self.assertTrue(body["result"]["isError"])
+        self.assertEqual(body["result"]["structuredContent"]["error"], "generating")
+        self.assertGreater(body["result"]["structuredContent"]["retry_after"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

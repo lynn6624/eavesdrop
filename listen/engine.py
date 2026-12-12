@@ -83,8 +83,10 @@ def rule_card(rd, *, web=False):
     if directed and rd.get("hints"):
         dir_note += (f"；「{'」「'.join(directed)}」有方向（A 是 B 的{directed[0]} ≠ B 是 A 的{directed[0]}），"
                      "这门话里，3 词句的两个人名里排在固定一个位置的那位才是「{0}」那一方，是前是后每门话不一样。"
-                     "上面那条中文提示说的关系，台词里一定有人用这门话说过——听到那句（说提示里那两人关系的 3 词句；当事人自己说的话，其中一个名字会换成「我」），"
-                     "对一下谁在前，就能直接定下这门话的规矩；没听到的话，就得结合别的线索去推".format(directed[0]))
+                     "上面那条中文提示说的关系，台词里一定有人用这门话说过".format(directed[0]))
+        if rd.get("card") != "terse":     # expert 的卡只讲规则，不教解法
+            dir_note += ("——听到那句（说提示里那两人关系的 3 词句；当事人自己说的话，其中一个名字会换成「我」），"
+                         "对一下谁在前，就能直接定下这门话的规矩；没听到的话，就得结合别的线索去推")
     elif directed:
         dir_note += f"；「{'」「'.join(directed)}」有方向，不过这局的台词里没用到它们（所以也没有提示）"
     words = ["我", "有"] + inv["relations"] + [v for a in inv["axes"] for v in a["values"]]
@@ -100,7 +102,8 @@ def rule_card(rd, *, web=False):
         clue_dir = (f"。有方向的关系照字面读：{rd['text']['clue_name']}上的「我的{directed[0]}」"
                     f"= 那位是写{rd['text']['clue_name']}的人的{directed[0]}（不是反过来）")
     return [
-        f"{rd['text']['card_intro']}（这门话里可能出现这些意思，不一定每个都用上；没写哪个词对哪个）：",
+        f"{rd['text']['card_intro']}（下面列的是这门话里可能出现的全部意思，不一定每个都用上。"
+        "只列中文意思，不列外语词形，哪个外语词对哪个意思得自己摸；台词里的外语词一定对得上这里的某个意思）：",
         "  " + "、".join(words),
         "  其中「" + "」「".join(inv["relations"]) + "」是关系；"
         + "；".join(f"{a['label']}：" + "、".join(a["values"]) for a in inv["axes"]),
@@ -114,7 +117,9 @@ def rule_card(rd, *, web=False):
         + f"。开头两个词是「我」和关系词（谁前谁后得自己摸）；后面是「有」加随身物，顺序跟 {2 + k} 个词那种句子去掉「我」之后一模一样"
         + clue_dir,
         "每人身上只带一样东西：看得见的就是他全部的家当，说「我有……」说的也是这一样。",
-        "两个人之间最多只有一种关系（是邻居就不会同时是朋友）。谁跟谁有关系，台词里一定有说真话的人用这门话说过（骗子、说错的那句不算数）；全听完了都没有真话提到的两个人，就是没关系。",
+        "同一对人之间最多只有一种关系（甲和乙是邻居，就不会同时是朋友）。同一种关系可以有好几对人"
+        "（好几个人都可以是同一个人的邻居、上司……），这不代表有人说谎。谁跟谁有关系，台词里一定有说真话的人用这门话说过（骗子、说错的那句不算数）；全听完了都没有真话提到的两个人，就是没关系。",
+        *(["开场那条中文提示（不是外语台词）一定是真的。"] if rd.get("hints") else []),
         ("除了花样里说的那些，" if rd.get("tricks") else "除了骗子，" if rd.get("liar_rule") else "") + "大家说的都是真话。有的人话少，有的人一直不开口；看不见的东西只能靠听。",
         ("灰色格子标着第几句和词数，点灰格子听那一句。点身份表里的「已听」按钮，可以听下一句没听过的台词。"
          if web else "每个人有几句话、每句几个词，上面都标着；可以挑第几句听（listen 名字 句号），不挑就听他下一句没听过的。"),
@@ -123,7 +128,8 @@ def rule_card(rd, *, web=False):
       + trick_card(rd.get("tricks")) + ([f"时间不够把所有人的话都听完（一共 {total} 句，只能听 {time_limit(rd)} 句）；"
           "没听到的话里可能还有关系，别把「没听到」当成「没有」。"]
          if time_limit(rd) < total else []) \
-      + ["时间用完以后就只能交了：再听会先被拦下提醒一次（不算数），第二次还要听，就算来不及、这局结束。"]
+      + ["交人（give）不花格子：最后一格听完照样可以交。"
+         "时间用完以后就只能交了：再听会先被拦下提醒一次（不算数），第二次还要听，就算来不及、这局结束。"]
 
 
 def short_card(rd):
@@ -258,6 +264,8 @@ def main():
     nw.add_argument("--alphabet", choices=("hanzi", "symbol", "emoji"), default="hanzi")
     nw.add_argument("--people", type=int, default=4)
     nw.add_argument("--decoys", type=int, default=1)
+    nw.add_argument("--level", choices=("easy", "normal", "hard", "expert"),
+                    help="难度档；给了就整档照搬 gen.LEVELS（和网页、MCP 一样），--people/--decoys 不再生效")
     sub.add_parser("look", help="看场景")
     li = sub.add_parser("listen", help="听某人说一句")
     li.add_argument("name")
@@ -280,7 +288,8 @@ def main():
     if a.cmd == "new":
         sys.path.insert(0, str(HERE))
         import gen
-        pub, ans, c, _, _ = gen.generate(a.theme, a.seed, a.alphabet, a.people, a.decoys)
+        kw = gen.level_params(a.level) if a.level else dict(people=a.people, decoys=a.decoys)
+        pub, ans, c, _, _ = gen.generate(a.theme, a.seed, a.alphabet, **kw)
         if not pub:
             sys.exit("生成不出合格的局，换个参数试试。")
         ROUND_FILE.write_text(json.dumps(pub, ensure_ascii=False, indent=1), encoding="utf-8")

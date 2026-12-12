@@ -24,8 +24,10 @@ import solver
 
 
 THEMES = ("ferry", "starport", "nightmarket")
-STRATA = [(theme, level, kind) for theme in THEMES for level in ("easy", "normal", "hard")
-          for kind in (("none", "liar", "muddle") if level == "hard" else ("none",))]
+# AUDIT_LEVELS=expert 只跑 expert；默认三档，跟历史批次可配对
+AUDIT_LEVELS = tuple(os.environ.get("AUDIT_LEVELS", "easy,normal,hard").split(","))
+STRATA = [(theme, level, kind) for theme in THEMES for level in AUDIT_LEVELS
+          for kind in (("none", "liar", "muddle") if gen.LEVELS[level].get("tricks") else ("none",))]
 ALPHABETS = ("hanzi", "symbol", "emoji")
 POLICIES = ("shuffle", "mixed", "adaptive")
 COVERAGE_RULES = (
