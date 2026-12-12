@@ -153,6 +153,25 @@ class JoinTests(unittest.TestCase):
         self.assertEqual(body["result"]["structuredContent"]["error"], "generating")
         self.assertGreater(body["result"]["structuredContent"]["retry_after"], 0)
 
+    def test_hidden_levels(self):
+        server.INVITE = None
+        old = set(server.HIDDEN_LEVELS)
+        self.addCleanup(lambda: (server.HIDDEN_LEVELS.clear(), server.HIDDEN_LEVELS.update(old)))
+        server.HIDDEN_LEVELS.clear()
+        server.HIDDEN_LEVELS.add("hard")
+        code, body = self.rpc("new_game", {"theme": "ferry", "level": "hard"})
+        self.assertTrue(body["result"]["isError"])
+        self.assertIn("没有开放", body["result"]["content"][0]["text"])
+        _, body = self.post("/mcp", {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        enum = next(t for t in body["result"]["tools"] if t["name"] == "new_game")["inputSchema"]["properties"]["level"]["enum"]
+        self.assertNotIn("hard", enum)
+        self.assertIn("expert", enum)
+        _, body = self.rpc("how_to_play")
+        self.assertNotIn("hard", body["result"]["content"][0]["text"])
+        with urlopen(self.base + "/play/options", timeout=10) as r:
+            self.assertNotIn("hard", json.loads(r.read())["levels"])
+        code, _ = self.post("/play", {"theme": "ferry", "level": "hard"})
+        self.assertEqual(code, 400)
 
 if __name__ == "__main__":
     unittest.main()

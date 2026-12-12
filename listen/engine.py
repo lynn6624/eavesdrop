@@ -101,6 +101,31 @@ def rule_card(rd, *, web=False):
     if directed and rd.get("hints"):
         clue_dir = (f"。有方向的关系照字面读：{rd['text']['clue_name']}上的「我的{directed[0]}」"
                     f"= 那位是写{rd['text']['clue_name']}的人的{directed[0]}（不是反过来）")
+    clue_rules = [
+        f"  · {rd['text']['clue_name']}上 {3 + k} 个词：意思是「我的某种关系、带着某样东西的那位」。成分（不分先后）："
+        + "、".join(clue_parts)
+        + f"。开头两个词是「我」和关系词（谁前谁后得自己摸）；后面是「有」加随身物，顺序跟 {2 + k} 个词那种句子去掉「我」之后一模一样"
+        + clue_dir
+    ]
+    if rd.get("plus"):
+        flags = rd["plus"]
+        hop = "hop" in flags
+        clue_rules = [
+            ("收信人也可能说假话或前后矛盾。" if "mask" in flags else "")
+            + "同类句子的词序固定。物品的各属性词连在一起，每个维度恰取一个值，顺序固定。"
+            "不同人可带相同物品，每对不同的人至多有一条关系（含方向）。",
+            "每个意思只有一个词形。" + ("关系和属性可以同形，各自类别内一词一义，其余词不重用。"
+                                  if "poly" in flags else "每个词形也只有一个意思。"),
+            f"  · {rd['text']['clue_name']}上 {3 + k + hop} 个词，头两个是写信人的「我」和关系词，先后未知。"
+            + ("第三词是第二个关系词。先找写信人的第一种关系人，再找此人的第二种关系人。"
+               "中间人可有多个，任一路径成立即可。" if hop else "找写信人的这种关系人。")
+            + "每一步「甲的某关系人乙」都表示乙是甲的这种关系人。"
+            + "末尾是物品句去掉「我」，顺序不变。收信人须同时满足关系和全部属性条件。"
+        ]
+        if "relay" in flags:
+            clue_rules.append("第一步只在以下人中选中间人：" + "、".join(rd["relay"]) + "。")
+        if "negative" in flags:
+            clue_rules.append("属性词前的 ≠ 表示该维度取清单中这个值以外的任一值，其余维度须相同。")
     return [
         f"{rd['text']['card_intro']}（下面列的是这门话里可能出现的全部意思，不一定每个都用上。"
         "只列中文意思，不列外语词形，哪个外语词对哪个意思得自己摸；台词里的外语词一定对得上这里的某个意思）：",
@@ -112,10 +137,7 @@ def rule_card(rd, *, web=False):
         "这门话里的句子只有三种意思。下面只列每种句子由哪些词组成，并不代表顺序——词序每门话都不一样，得自己从台词里摸：",
         f"  · {2 + k} 个词：说话的人说自己带着什么。成分（不分先后）：" + "、".join(own_parts),
         "  · 3 个词：某两人是什么关系。成分：两个人名（说的是自己就用「我」）、一个关系词。" + dir_note,
-        f"  · {rd['text']['clue_name']}上 {3 + k} 个词：意思是「我的某种关系、带着某样东西的那位」。成分（不分先后）："
-        + "、".join(clue_parts)
-        + f"。开头两个词是「我」和关系词（谁前谁后得自己摸）；后面是「有」加随身物，顺序跟 {2 + k} 个词那种句子去掉「我」之后一模一样"
-        + clue_dir,
+        *clue_rules,
         "每人身上只带一样东西：看得见的就是他全部的家当，说「我有……」说的也是这一样。",
         "同一对人之间最多只有一种关系（甲和乙是邻居，就不会同时是朋友）。同一种关系可以有好几对人"
         "（好几个人都可以是同一个人的邻居、上司……），这不代表有人说谎。谁跟谁有关系，台词里一定有说真话的人用这门话说过（骗子、说错的那句不算数）；全听完了都没有真话提到的两个人，就是没关系。",
@@ -254,6 +276,8 @@ def reveal_text(rd, ans, gave_to=None):
 
 
 def main():
+    sys.path.insert(0, str(HERE))
+    import gen
     ap = argparse.ArgumentParser(description="听话找人：听不懂的话里，找出线索指的那个人。")
     ap.add_argument("--save", type=Path, default=HERE / "game.sqlite3")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -264,7 +288,7 @@ def main():
     nw.add_argument("--alphabet", choices=("hanzi", "symbol", "emoji"), default="hanzi")
     nw.add_argument("--people", type=int, default=4)
     nw.add_argument("--decoys", type=int, default=1)
-    nw.add_argument("--level", choices=("easy", "normal", "hard", "expert"),
+    nw.add_argument("--level", choices=list(gen.LEVELS),
                     help="难度档；给了就整档照搬 gen.LEVELS（和网页、MCP 一样），--people/--decoys 不再生效")
     sub.add_parser("look", help="看场景")
     li = sub.add_parser("listen", help="听某人说一句")
@@ -286,8 +310,6 @@ def main():
         return
 
     if a.cmd == "new":
-        sys.path.insert(0, str(HERE))
-        import gen
         kw = gen.level_params(a.level) if a.level else dict(people=a.people, decoys=a.decoys)
         pub, ans, c, _, _ = gen.generate(a.theme, a.seed, a.alphabet, **kw)
         if not pub:

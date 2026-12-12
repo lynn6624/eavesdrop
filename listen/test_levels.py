@@ -54,6 +54,12 @@ class LevelConsistencyTests(unittest.TestCase):
         got, self.calls = self.calls, []
         return got
 
+    def test_public_build_has_only_regular_levels(self):
+        # 公开版只带四个正式难度；实验档留在内部仓库
+        self.assertEqual(list(gen.LEVELS), ["easy", "normal", "hard", "expert"])
+        for level in gen.LEVELS:
+            self.assertNotIn("plus", gen.LEVELS[level])
+
     def test_every_level_is_known_everywhere(self):
         levels = set(gen.LEVELS)
         tool = next(t for t in server.TOOLS if t["name"] == "new_game")
@@ -139,7 +145,9 @@ class QuietTargetTests(unittest.TestCase):
     「看得见又没长句」的人至少 quiet 个，不然不听也猜得中（以前平均只有 2 个，hard 能猜中 57%）。"""
 
     def test_target_hides_among_quiet_people(self):
-        for level, L in gen.LEVELS.items():
+        for level in ("easy", "normal", "hard", "expert"):
+            L = gen.LEVELS[level]
+            self.assertEqual(L["quiet"], 3)
             for seed in range(6):
                 with self.subTest(level=level, seed=seed):
                     pub, ans, *_ = gen.generate("ferry", 4000 + seed, **gen.level_params(level))

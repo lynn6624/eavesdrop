@@ -158,7 +158,15 @@ def solve(pub, hide_items=False, limit=None, ignore_rels=False, heard=None, igno
     liar_opts = list(dict.fromkeys(hyps))
 
     answers, ok = set(), 0
-    for g in all_grammars(k):
+    grammars = all_grammars(k)
+    if pub.get("plus"):
+        from plus.search import grammars as filtered
+        spare = sum(len(l.split()) == 3 for ls in full.values() for l in ls) - sum(
+            len(l.split()) == 3 for ls in pub["utterances"].values() for l in ls)
+        pub = dict(pub, spare=spare)
+        basic = clue[:2] + clue[3:] if "hop" in pub["plus"] else clue
+        grammars = filtered(k, pub, names, basic)
+    for g in grammars:
         g_ok = False
         for liar in liar_opts:
             try:
@@ -180,7 +188,17 @@ def _solve(g, k, pub, names, cast, visible, values, clue, ignore_rels=False, ope
     lex = Lex()
     claim = {}       # person -> tuple(words per axis)
     rels = {}        # frozenset{a, b} -> (rel word, A, B)；A、B 按这种语序读出来的位置
+    flags = pub.get("plus", ())
+    second = None
+    if "hop" in flags:
+        second = clue[2]
+        clue = clue[:2] + clue[3:]
+        lex.set_cat(second, "REL")
     own_slots = expand_own(g)
+    # Separate attribute vocabulary only. SELF and HAVE never overlap.
+    def attribute(w):
+        return ("item:" + w) if "poly" in flags else w
+
     lies_own = []    # (speaker, words)：不可信的「我有」——规则说它是假的，最后要验证它确实不对
     lies_rel = []    # (R 词, A, B)：不可信的关系句——同上
 
@@ -193,7 +211,7 @@ def _solve(g, k, pub, names, cast, visible, values, clue, ignore_rels=False, ope
                 slot = dict(zip(own_slots, ws))
                 lex.set_cat(slot["SELF"], "SELF")
                 lex.set_cat(slot["HAVE"], "HAVE")
-                words = tuple(slot[i] for i in range(k))
+                words = tuple(attribute(slot[i]) for i in range(k))
                 for i, w in enumerate(words):
                     lex.set_cat(w, i)
                 if (speaker, line) in liar:
@@ -260,11 +278,22 @@ def _solve(g, k, pub, names, cast, visible, values, clue, ignore_rels=False, ope
     if len(clue) != 3 + k or any(w in names for w in clue):
         raise Inconsistent
     cs = dict(zip(clue_slots(g), clue))
+    if "negative" in flags and cs["HAVE"].startswith("≠"):
+        raise Inconsistent
     lex.set_cat(cs["SELF"], "SELF")
     lex.set_cat(cs["HAVE"], "HAVE")
     lex.set_cat(cs["R"], "REL")
+    negated = None
     for i in range(k):
+        if cs[i].startswith("≠"):
+            negated = i
+            cs[i] = cs[i][1:]
+        cs[i] = attribute(cs[i])
         lex.set_cat(cs[i], i)
+    if "poly" in flags:
+        for w in (cs["SELF"], cs["HAVE"]):
+            if attribute(w) in lex.cat:
+                raise Inconsistent
 
     # 线索里的关系词可能是哪个意思：钉死了就一个，没钉死就是剩下的任何一个
     rc = cs["R"]
@@ -288,8 +317,17 @@ def _solve(g, k, pub, names, cast, visible, values, clue, ignore_rels=False, ope
         return True
 
     rel_match = sorted({p for r in r_opts for p in cast if matches(p, r)})
+    if second and not ignore_rels:
+        from plus.search import reachable
+        rel_match = reachable(cast, sender, (rc, second), rels, lex,
+                              pub["inventory"]["relations"], directed, pub["spare"], pub.get("relay"))
     if not rel_match:
         raise Inconsistent
+
+    if flags:
+        from plus.search import eligible
+        return eligible(lex, values, cs, negated, visible, claim,
+                        lies_own if lie_check else [], rel_match)
 
     # 每条轴上还没钉死的词：枚举单射赋值
     per_axis = []

@@ -35,6 +35,7 @@ LOCK = threading.Lock()
 GENERATION_SLOT = threading.BoundedSemaphore(1)
 DB_PATH = HERE / "games.sqlite3"
 FORCE_TRICK = None   # 测试服专用：--force-trick，玩家看不到
+HIDDEN_LEVELS = set()  # --hide-levels：这台服务器不开放的难度（例如实验档只给内部盲测）
 MAX_BODY = 64 * 1024
 INVITE = None        # 设了邀请码就要 token：先去 /join 用邀请码领一个；不设（自己部署）就谁都能玩
 TOKEN_RE = re.compile(r"t_[0-9a-f]{32}")
@@ -49,7 +50,7 @@ HOW_TO_PLAY = """《听话找人》—— 给小机玩的假语言推理游戏�
 有人走之前留下一句外语线索（信封、密令……），指向在场的某个人。没人告诉你词义，你只能听在场的人说话，从用法里猜词，在时间耗尽前把东西交给对的人。
 
 流程：
-1. new_game 开一局（可选 theme 主题、level 难度 easy/normal/hard/expert），私下保留 game_id，要分享就用观战链接
+1. new_game 开一局（可选 theme 主题、level 难度 {levels}），私下保留 game_id，要分享就用观战链接
 2. look 看场景、线索、在场的人、听过的台词（免费）。规则卡全文开局给一次，之后要再看用 look full=true
 3. listen 听某人说一句（花一格时间）。look 里标着每人有几句、每句几个词；可以用 line 挑第几句听，不挑就听他下一句没听过的
 4. note / notes 记笔记（免费）
@@ -72,7 +73,7 @@ TOOLS = [
     {"name": "new_game", "description": "开一局新游戏，返回私用 game_id、观战链接和开场画面。对局工具都要带 game_id。每调一次就开一局新的（不去重）。",
      "inputSchema": {"type": "object", "properties": {
          "theme": {"type": "string", "description": "主题 id，见 list_themes；不填随机"},
-         "level": {"type": "string", "enum": ["easy", "normal", "hard", "expert"], "description": "难度，默认 easy；expert 给推理很强的小机"},
+         "level": {"type": "string", "enum": list(gen.LEVELS), "description": "难度，默认 easy；expert 给推理很强的小机"},
          "alphabet": {"type": "string", "enum": ["hanzi", "symbol", "emoji"],
                       "description": "外语词长什么样：hanzi 汉字音译（默认）、symbol 符号、emoji 表情"}}}},
     {"name": "look", "description": "看场景、线索、在场的人、听过的台词、剩余时间和观战链接。免费。规则卡全文只在开局给一次，之后要再看加 full=true。",
@@ -200,12 +201,35 @@ class GenerationBusy(RuntimeError):
     """Another request already holds the generation slot."""
 
 
+def open_levels():
+    return [lv for lv in gen.LEVELS if lv not in HIDDEN_LEVELS]
+
+
+def tools_list():
+    """工具清单里的难度 enum 只列开放的。"""
+    out = json.loads(json.dumps(TOOLS))
+    for t in out:
+        if t["name"] == "new_game":
+            level = t["inputSchema"]["properties"]["level"]
+            level["enum"] = open_levels()
+            extra = [lv for lv in open_levels() if lv not in ("easy", "normal", "hard", "expert")]
+            level["description"] = ("难度，默认 easy；expert 给推理很强的小机"
+                                    + ("；" + "、".join(extra) + " 为实验版" if extra else ""))
+    return out
+
+
+def how_to_play():
+    return HOW_TO_PLAY.replace("{levels}", "/".join(open_levels()))
+
+
 def new_game(args, owner=None):
     ids = [t[0] for t in themes()]
     theme = args.get("theme") or secrets.choice(ids)
     if theme not in ids:
         raise ValueError("没有这个主题。可选：" + "、".join(ids))
     level = args.get("level") or "easy"
+    if level in HIDDEN_LEVELS:
+        raise ValueError("这台服务器没有开放这个难度。可选：" + " / ".join(open_levels()))
     L = gen.level_params(level)
     alphabet = args.get("alphabet") or "hanzi"
     if alphabet not in ("hanzi", "symbol", "emoji"):
@@ -268,7 +292,7 @@ def tool(name, args, **kw):
 def tool_result(name, args, *, web=False, confirm=None, owner=None, base=""):
     """返回 (给小机读的文字, 给程序读的 dict)。"""
     if name == "how_to_play":
-        return HOW_TO_PLAY, {}
+        return how_to_play(), {}
     if name == "list_themes":
         ts = themes()
         return "\n".join(f"{i}：《{t}》，随身物 = {ax}" for i, t, ax in ts), {"themes": [i for i, _, _ in ts]}
@@ -379,7 +403,7 @@ def handle_rpc(msg, owner=None, base=""):
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": TOOLS}
+        result = {"tools": tools_list()}
     elif method == "tools/call":
         p = msg.get("params") or {}
         try:
@@ -437,8 +461,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _get_play(self, path):
         if path == "/play/options":
-            return self._send(200, {"themes": [{"id": i, "title": title} for i, title, _ in themes()]},
-                              PLAY_HEADERS)
+            return self._send(200, {"themes": [{"id": i, "title": title} for i, title, _ in themes()],
+                                    "levels": open_levels()}, PLAY_HEADERS)
         if path in ("/play", "/play/"):
             return self._page(200, (HERE / "replay.html").read_text(encoding="utf-8"), "text/html")
         match = PLAY_ROUTE.fullmatch(path)
@@ -592,7 +616,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DB_PATH, FORCE_TRICK, INVITE, PUBLIC_URL
+    global DB_PATH, FORCE_TRICK, INVITE, PUBLIC_URL, HIDDEN_LEVELS
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8790)
@@ -601,12 +625,17 @@ def main():
                     help="测试用：有花样的难度档（hard）每局强制用这种花样；规则卡不变")
     ap.add_argument("--public-url", help="对外网址，如 https://puzzle.example.com（也可用环境变量 LISTEN_PUBLIC_URL）；"
                                          "/join 和观战链接按它拼，不设就用请求的 Host")
+    ap.add_argument("--hide-levels", help="逗号分隔，这台服务器不开放的难度，如 hard（也可用环境变量 LISTEN_HIDE_LEVELS）")
     ap.add_argument("--invite", help="邀请码：设了就要先去 /join 领 token 才能开局（也可用环境变量 LISTEN_INVITE）")
     a = ap.parse_args()
     DB_PATH = Path(a.db)
     INVITE = a.invite or os.environ.get("LISTEN_INVITE") or None
     PUBLIC_URL = (a.public_url or os.environ.get("LISTEN_PUBLIC_URL") or "").rstrip("/") or None
     FORCE_TRICK = a.force_trick
+    hide = a.hide_levels or os.environ.get("LISTEN_HIDE_LEVELS") or ""
+    HIDDEN_LEVELS = {x.strip() for x in hide.split(",") if x.strip()}
+    if HIDDEN_LEVELS - set(gen.LEVELS):
+        ap.error("没有这些难度：" + "、".join(sorted(HIDDEN_LEVELS - set(gen.LEVELS))))
     db().close()
     print(f"listen-puzzle MCP on http://{a.host}:{a.port}/mcp", file=sys.stderr)
     ThreadingHTTPServer((a.host, a.port), Handler).serve_forever()

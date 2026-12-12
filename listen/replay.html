@@ -870,7 +870,12 @@ async function setup() {
   try {
     const response = await fetch("/play/options", {cache: "no-store"});
     if (!response.ok) throw new Error("无法载入开局选项。");
-    const {themes} = await response.json();
+    const {themes, levels} = await response.json();
+    if (levels) {
+      for (const option of [...$("setup-form").elements.level.options]) {
+        if (!levels.includes(option.value)) option.remove();
+      }
+    }
     const select = $("setup-form").elements.theme;
     for (const {id, title} of themes) select.add(new Option(title, id));
     $("error").hidden = true;

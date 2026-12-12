@@ -1,6 +1,7 @@
 """Model search over the rule card and a single player observation.
 
-A word has one meaning and each meaning has at most one word. A person's
+Word forms are injective within a namespace. Only the optional poly card
+allows a relationship and an attribute to share a form. A person's
 item is one tuple; a pair's relationship is absent or one oriented fact.
 Negative statements constrain those same facts.
 """
@@ -27,6 +28,8 @@ class Observation:
     tricks: tuple
     required_liar: bool
     relationship_coverage: bool
+    features: tuple = ()
+    relay: tuple = ()
 
 
 def observe(round_data, selected, *, relationship_coverage=False):
@@ -42,6 +45,10 @@ def observe(round_data, selected, *, relationship_coverage=False):
         raise ValueError("unknown listen slot")
     tricks = round_data.get("tricks")
     legacy = round_data.get("liar_rule") if not tricks else None
+    # Only grammatical rules and the public relay list enter the observation.
+    # Sampling choices such as fork probability and visibility are private.
+    features = round_data.get("plus", ())
+    rules = ("contiguous",) + tuple(k for k in ("hop", "negative", "poly") if k in features) if features else ()
     return Observation(
         round_data["sender"], people,
         tuple((p["name"], tuple(p["item"])) for p in round_data["cast"] if p["item"] is not None),
@@ -52,6 +59,7 @@ def observe(round_data, selected, *, relationship_coverage=False):
         tuple((p, i, tuple(lines[p][i].split())) for p, i, _ in lengths if (p, i) in selected),
         round_data.get("time_limit") or len(lengths) + 2,
         tuple(tricks or (("liar",) if legacy else ())), legacy == "one", relationship_coverage,
+        rules, tuple(round_data.get("relay", ())),
     )
 
 
@@ -59,22 +67,38 @@ def interpretations(view):
     """Insert SELF into the clue tail; try every relative position and axis order."""
     n = len(view.axes)
     names = {*view.people, view.sender}
-    if len(view.clue) != n + 3 or names.intersection(view.clue):
+    hop = "hop" in view.features
+    if len(view.clue) != n + 3 + hop or names.intersection(view.clue):
         return
     known = {(p, i): words for p, i, words in view.heard}
     for self_word, clue_rel in (view.clue[:2], view.clue[:2][::-1]):
-        tail = view.clue[2:]
+        path = (clue_rel, view.clue[2]) if hop else (clue_rel,)
+        if self_word in path:
+            continue
+        tail = view.clue[2 + hop:]
+        def category(w):
+            return ('attribute', w) if 'poly' in view.features else w
         for have_pos, have_word in enumerate(tail):
+            if view.features and (have_pos not in (0, n) or have_word.startswith("≠")):
+                continue
             attribute_words = tail[:have_pos] + tail[have_pos + 1:]
             for axis_order in permutations(range(n)):
                 clue_item = tuple(attribute_words[i] for i in axis_order)
+                neg = next((i for i, w in enumerate(clue_item) if w.startswith('≠')), None)
+                clue_item = tuple(w.removeprefix('≠') for w in clue_item)
+                if self_word in clue_item or have_word in clue_item or have_word in path:
+                    continue
                 for self_pos in range(n + 2):
+                    if view.features and self_pos not in (0, n+1, 1 if have_pos == 0 else n):
+                        continue
                     for left, right, relation in permutations(range(3)):
                         categories = dict(zip(
-                            (self_word, clue_rel, have_word, *clue_item),
+                            (self_word, clue_rel, have_word, *map(category, clue_item)),
                             ("self", "relation", "have", *range(n)),
                         ))
                         if len(categories) != n + 3:
+                            continue
+                        if categories.setdefault(path[-1], "relation") != "relation":
                             continue
                         owns, statements = {}, {}
                         for slot, words in known.items():
@@ -85,7 +109,7 @@ def interpretations(view):
                                     break
                                 attrs = rest[:have_pos] + rest[have_pos + 1:]
                                 item = tuple(attrs[i] for i in axis_order)
-                                if any(w in names or categories.setdefault(w, i) != i
+                                if any(w in names or w in (self_word, have_word) or categories.setdefault(category(w), i) != i
                                        for i, w in enumerate(item)):
                                     break
                                 owns[slot] = item
@@ -100,7 +124,7 @@ def interpretations(view):
                             else:
                                 break
                         else:
-                            yield clue_item, clue_rel, owns, statements
+                            yield clue_item, path, owns, statements, neg
 
 
 def hypotheses(view):
@@ -174,7 +198,8 @@ def relation_candidates(view, clue_rel, statements, liar, exhaustive, candidates
     directed = set(view.directed)
     active = set(view.relations) if view.hints else set(view.relations) - directed
     domains = {fact[2]: active.copy() for fact in statements.values()}
-    domains.setdefault(clue_rel, set(view.relations))
+    for word in clue_rel:
+        domains.setdefault(word, set(view.relations))
     positives, negatives = defaultdict(list), defaultdict(list)
     for slot, fact in statements.items():
         (negatives if slot[0] == liar else positives)[frozenset(fact[:2])].append(fact)
@@ -220,17 +245,40 @@ def relation_candidates(view, clue_rel, statements, liar, exhaustive, candidates
 
     found = set()
     for person in candidates:
-        pair = frozenset((person, view.sender))
-        dom = {w: values.copy() for w, values in domains.items()}
-        if exhaustive and pair not in positives:
-            if missing + (pair not in hints) > spare:
-                continue
-            dom[clue_rel] &= active
-        hypothetical = (person, view.sender, clue_rel)
-        if constrain(dom, pair, [hypothetical, *positives.get(pair, ())], hints.get(pair)):
-            if injective(sorted(dom.values(), key=len), set()):
-                found.add(person)
+        middles = [()] if len(clue_rel) == 1 else [(m,) for m in (view.relay or view.people) if m != person]
+        for middle in middles:
+            nodes = (view.sender, *middle, person)
+            dom = {w: values.copy() for w, values in domains.items()}
+            required = missing
+            for b, a, word in zip(nodes, nodes[1:], clue_rel):
+                pair = frozenset((a, b))
+                if exhaustive and pair not in positives:
+                    required += pair not in hints
+                    if required > spare:
+                        break
+                    dom[word] &= active
+                facts = [(a, b, word), *positives.get(pair, ())]
+                if not constrain(dom, pair, facts, hints.get(pair)) or not dom[word]:
+                    break
+            else:
+                if injective(sorted(dom.values(), key=len), set()):
+                    found.add(person)
+                    break
     return found
+
+
+def alternatives(view, item, owns, neg):
+    """A negated value may be replaced by a seen synonym-free form or a new one."""
+    if neg is None:
+        yield item
+        return
+    used = {item[neg]} | {words[neg] for words in owns.values()}
+    if len(used) > len(view.axes[neg]):
+        return
+    if len(used) < len(view.axes[neg]):
+        used.add('<unused>')
+    for w in sorted(used - {item[neg]}):
+        yield item[:neg] + (w,) + item[neg+1:]
 
 
 @lru_cache(maxsize=512)
@@ -245,11 +293,23 @@ def candidates(view, exhaustive=None):
     people = set(view.people)
     found = set()
     possible_kinds = tuple(hypotheses(view))
-    for clue_item, clue_rel, owns, statements in interpretations(view):
+    relations = {}
+    items = {}
+    for clue_item, path, owns, statements, neg in interpretations(view):
+        facts = tuple(statements.items())
         for liar, mistaken in possible_kinds:
-            eligible = people - found
-            eligible = relation_candidates(view, clue_rel, statements, liar, exhaustive, eligible)
-            found.update(item_candidates(view, clue_item, owns, liar, mistaken, eligible))
+            key = (path, facts, liar)
+            if key not in relations:
+                relations[key] = relation_candidates(view, path, statements, liar, exhaustive, people)
+            eligible = relations[key] - found
+            if not eligible:
+                continue
+            key = (clue_item, tuple(owns.items()), neg, liar, mistaken)
+            if key not in items:
+                items[key] = set()
+                for item in alternatives(view, clue_item, owns, neg):
+                    items[key].update(item_candidates(view, item, owns, liar, mistaken, people))
+            found.update(eligible & items[key])
             if found == people:
                 return frozenset(found)
     return frozenset(found)

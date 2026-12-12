@@ -12,6 +12,8 @@ import server
 
 
 class ReplayTests(unittest.TestCase):
+    level = "hard"
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -20,7 +22,7 @@ class ReplayTests(unittest.TestCase):
         self.addCleanup(setattr, server, "FORCE_TRICK", old_trick)
         server.DB_PATH = Path(self.temp.name) / "replay.sqlite3"
         server.FORCE_TRICK = "muddle"
-        opening = server.tool("new_game", {"theme": "starport", "level": "hard"})
+        opening = server.tool("new_game", {"theme": "starport", "level": self.level})
         self.gid = re.search(r"game_id: (\w+)", opening)[1]
         self.rid = re.search(r"观战：/replay/(r_[0-9a-f]{32})", opening)[1]
         with closing(server.db()) as c:
