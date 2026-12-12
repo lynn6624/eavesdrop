@@ -1,0 +1,215 @@
+:root {
+  --ink: #173f43;
+  --sea: #126d70;
+  --light: #dceee7;
+  --line: #d2d8c7;
+  --rust: #a53e1d;
+  --paper: #fffdf6;
+  --serif: "Songti SC", "Noto Serif CJK SC", serif;
+  font: 16px/1.5 "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink);
+  background: #f5f1e5;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, p { margin: 0 }
+body { padding-bottom: var(--dock, 180px); background: radial-gradient(#77520d0a .7px, transparent .8px) 0 0/5px 5px }
+button {
+  font: inherit; font-weight: 600; color: inherit; background: none;
+  padding: 0 10px; min-height: 44px; border: none; border-radius: 10px;
+  cursor: pointer; touch-action: manipulation;
+}
+button:disabled { cursor: default }
+button:focus-visible { outline: 3px solid #d05822; outline-offset: 3px }
+button:enabled:active { transform: translateY(1px) }
+.primary { background: var(--sea); color: white; box-shadow: 0 3px #10494e }
+.primary:disabled { background: #dbe3dd; color: #59736d; box-shadow: none }
+.wrap { width: min(1080px, 94%); margin: auto }
+header {
+  background: #fcf6e7 url(harbor.svg) center bottom/100% 100% no-repeat;
+  border-bottom: 3px solid #32696a;
+}
+.mast, .supplies, .tide div, .manifest, #want, #bag, #guide, .response, #compose,
+.sentence, .dialoghead, .part, .check, .contents, .goods, .songs { display: flex; align-items: center }
+.mast, .supplies, #guide, .response, .dialoghead { justify-content: space-between }
+.mast { height: clamp(110px, 11vw, 156px); padding-bottom: 26px }
+.mast>div { display: flex; align-items: center; gap: 16px }
+h1, h2, .owner, .card, #verb, .slot { font-family: var(--serif) }
+h1 { letter-spacing: .08em; font-size: clamp(30px, 3.5vw, 48px); text-shadow: 0 2px #fff8de }
+#round { font-size: 14px; color: #fff; background: var(--rust); padding: 3px 9px; border-radius: 5px }
+#help, #bag { background: #fffdf5ee; border: 1px solid #b6c5b7; font-size: 14px }
+#help { padding: 0 15px }
+.supplies { gap: 14px; padding: 13px 0; font-size: 15px }
+.tide { width: 19%; font-weight: 600 }
+.tide div { justify-content: space-between }
+#meter { gap: 4px; margin-top: 5px }
+#meter i { background: #d4ded5; height: 11px; flex: 1; border-radius: 3px }
+#meter .water { background: #287f8c }
+#meter .high { background: var(--rust) }
+#bag { gap: 4px }
+#count { font-size: 16px; color: var(--sea) }
+.icon { width: 28px; height: 28px; fill: none; stroke: #28474b; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.manifest, #want { gap: 10px }
+.check { gap: 4px; justify-content: center; padding: 6px 10px; border-radius: 12px; background: #ffffff94; border: 1px solid var(--line); white-space: nowrap }
+.collected { background: #d7ede1; color: #145148; border-color: #84b6a0 }
+.collected::after { content: "✓"; font-weight: bold }
+#guide { border: 1px solid #dfc599; background: #fff2d4; padding: 5px 10px 5px 16px; gap: 8px; border-radius: 12px; margin-bottom: 12px }
+#lesson { color: var(--rust); margin-right: 12px }
+#skip, #log { font-size: 14px; white-space: nowrap; color: var(--sea); text-decoration: underline; text-underline-offset: 4px }
+#market { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: stretch; margin-bottom: 14px }
+.stall {
+  --accent: var(--sea); --hint: #d4eae2;
+  border-radius: 20px; background: var(--paper); padding: 10px 12px 16px;
+  border: 1px solid var(--line); box-shadow: 0 4px 0 #6660330d; min-width: 0;
+}
+.stall + .stall { --accent: #9a4b27; --hint: #fae7ce }
+.stall.active { box-shadow: inset 0 0 0 2px var(--accent) }
+.rack { position: relative; width: min(100%, 306px); height: 258px; margin: auto }
+.track { width: 100%; height: 100%; position: absolute; inset: 0; color: var(--accent) }
+.owner, .goods { position: absolute; transform: translate(-50%,-50%) }
+.owner { top: 50%; left: 50%; text-align: center; font-size: 24px; font-weight: bold; color: var(--accent); letter-spacing: .08em }
+.owner small { display: block; font: 500 12px/1.7 sans-serif; letter-spacing: .03em }
+.goods { flex-direction: column; font-size: 14px; font-weight: 600; white-space: nowrap; line-height: 1.3; min-width: 54px; padding: 1px 3px; background: var(--paper); border-radius: 14px }
+.goods .icon { width: 33px; height: 33px }
+.section { font-weight: 600; font-size: 13px; color: var(--accent); display: flex; gap: 10px; align-items: center; margin: 6px 0 10px }
+.section::after, .section::before { content: ""; height: 1px; background: var(--line); flex: 1 }
+.songs { gap: 9px; flex-wrap: wrap; justify-content: center }
+.part { padding: 3px; border-radius: 12px; background: var(--hint); box-shadow: 0 1px 1px #314f4533; max-width: 100% }
+.part span { font-size: 14px; color: var(--accent); margin: 0 2px }
+.card { background: #fffefa; border: 1px solid #24484828; font-size: 17px; line-height: 1.25; padding: 4px 9px; white-space: nowrap }
+.card:disabled { color: var(--ink); opacity: 1 }
+.card small { color: var(--sea); display: block; font: bold 12px/1.4 sans-serif }
+.card.known { background: #e5f6ee; border-color: #6ea999 }
+.card.selected, #verb.selected { color: white; background: var(--accent,var(--sea)); border-color: transparent }
+.card.selected small, #verb.selected small { color: #fff }
+.coach { outline: 3px solid #e57635; outline-offset: 1px }
+footer { position: fixed; bottom: 0; inset-inline: 0; background: #fffcf3; box-shadow: 0 -5px 24px #1c484313; border-top: 1px solid #bccaba; padding: 0 0 calc(14px + env(safe-area-inset-bottom)); z-index: 2 }
+footer .wrap { max-width: 830px }
+.response { gap: 6px; font-size: 15px; min-height: 44px }
+#speech { font-weight: 600; padding: 4px 0 }
+#log { padding-right: 0 }
+#compose, .sentence { gap: 10px }
+.sentence { flex: 1; min-width: 0 }
+#verb, .slot, #send, #swap { min-height: 58px; font-size: 18px; letter-spacing: .03em }
+#verb { border: 1px solid #d1a56d; background: #fbe6ba; min-width: 17%; line-height: 1.25; display: flex; flex-direction: column; align-items: center; justify-content: center }
+#verb small { font: 600 12px/1.5 sans-serif; color: #73492c }
+.slot { flex: 1; background: #f2f1e7; border: 1px dashed #a4b6ab; min-width: 0; padding: 0 2px }
+.slot:disabled { color: #667973; font: 14px sans-serif }
+.slot:enabled { border: 1px solid #6eaca6; background: var(--light) }
+#swap { width: 44px; padding: 0; font-size: 26px; font-weight: 400 }
+#swap:disabled { color: #9aaea5 }
+#send { width: 17% }
+#end { background: #fffdf6; border: 1px solid var(--line); text-align: center; padding: 20px; margin-bottom: 12px; border-radius: 16px }
+#end .primary { margin-top: 12px; padding: 0 24px }
+h2 { font-size: 21px }
+dialog { background: var(--paper); width: min(450px,94%); color: var(--ink); padding: 18px; border-radius: 18px; border: none; box-shadow: 0 10px 36px #09272733 }
+dialog::backdrop { background: #183c3dd1 }
+#close { font-size: 26px; min-width: 44px }
+#details p { padding: 10px 0; border-top: 1px solid var(--line) }
+#details strong { color: var(--sea) }
+.contents { gap: 8px; flex-wrap: wrap }
+@media (hover:hover) {
+  .card:enabled:hover, #verb:enabled:hover, .slot:enabled:hover { box-shadow: inset 0 0 0 2px var(--sea) }
+  .primary:enabled:hover { background: #0e585b }
+}
+@media (max-width: 880px) {
+  .check { padding: 5px; font-size: 14px }
+  .manifest, #want { gap: 5px }
+  .card { font-size: 16px; padding: 3px 6px }
+  #market { gap: 10px }
+  .stall { padding-inline: 8px }
+  .songs { gap: 7px }
+}
+@media (max-width: 720px) {
+  header { background-position: 72% bottom; background-size: auto 100% }
+  .mast { height: 94px; padding-bottom: 19px }
+  .mast>div { display: block }
+  h1 { font-size: 26px; line-height: 1.45 }
+  #round { font-size: 12px; padding: 1px 6px }
+  #help { padding: 0 8px; align-self: start; margin-top: 6px; font-size: 13px }
+  .supplies { flex-wrap: wrap; gap: 6px; padding: 6px 0 10px; position: sticky; top: 0; z-index: 1; background: #f5f1e5; box-shadow: 0 -4px #f5f1e5 }
+  .tide { width: 60%; display: flex; gap: 9px; align-items: center; white-space: nowrap }
+  .tide div { gap: 6px }
+  #meter { flex: 1; margin: 0; gap: 2px }
+  .manifest { order: 3; width: 100% }
+  .manifest>b { display: none }
+  #want { width: 100%; gap: 4px }
+  .check { flex: 1; padding: 4px 1px; gap: 2px; font-size: 13px; border-radius: 8px }
+  .check .icon { width: 22px; height: 22px }
+  #guide { gap: 2px; padding: 6px 8px; font-size: 14px; margin-bottom: 9px }
+  #lesson { display: block }
+  #skip { padding: 0 3px; font-size: 13px }
+  #market { grid-template-columns: minmax(0,1fr) }
+  .rack { height: 230px }
+  .section { margin-top: 2px }
+  .card { scroll-margin-block: 112px 150px; min-width: 46px; font-size: clamp(14px,4.1vw,17px) }
+  .part span { margin: 0 1px; font-size: 12px }
+  .response { font-size: 14px }
+  #log { font-size: 13px; padding-left: 0 }
+  #compose { gap: 6px }
+  .sentence { gap: 0 }
+  #verb,.slot,#send { font-size: clamp(13px,3.75vw,17px); padding: 0 3px; min-width: 0; letter-spacing: 0; min-height: 52px }
+  #swap { min-height: 48px; font-size: 22px }
+  #verb { width: 22% }
+  #send { width: 16% }
+  footer { padding-bottom: calc(10px + env(safe-area-inset-bottom)) }
+  #end { padding: 12px; font-size: 15px }
+}
+@media (max-width: 360px) {
+  .card { padding: 2px 4px; min-width: 44px }
+  .songs { gap: 6px }
+  .check .icon { width: 18px; height: 18px }
+  .check { font-size: 12px }
+}
+@media (max-height: 540px) {
+  .supplies { position: static }
+  .rack { height: 208px }
+  .response { font-size: 13px }
+  .card { scroll-margin-block: 12px 130px }
+}
+
+/* Word forms have the same identity across cards, composer and history. */
+#modes { display: flex; align-items: center; gap: 4px; margin: 0 0 12px; font-size: 14px }
+#modes span { margin-right: 6px; font-weight: 600 }
+#modes button, #compare { background: var(--paper); border: 1px solid var(--line) }
+#modes [aria-pressed="true"] { color: white; background: var(--sea); border-color: var(--sea) }
+#compare { display: none }
+.form { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; line-height: 1.2 }
+.form svg { width: 24px; height: 24px; fill: currentColor }
+.form.emoji { font: 24px/1.2 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif }
+#tip svg, #speech .form svg { width: 18px; height: 18px }
+#tip .emoji, #speech .emoji { font-size: 18px }
+.card { min-width: 44px }
+.card .form { color: inherit; font-size: inherit; margin: 0 }
+.card .form.emoji { font-size: 24px }
+.reply, .entry { display: inline-flex; flex-wrap: wrap; align-items: center; vertical-align: middle }
+.reply { gap: 3px; font-weight: 600 }
+.reply .icon { width: 25px; height: 25px }
+.entry { display: flex; gap: 10px }
+#usage { white-space: pre-line; font-size: 13px; margin-top: 10px; color: var(--sea) }
+@media (max-width: 720px) {
+  #compare { display: block; padding: 0 9px; font-size: 14px }
+  .tide { flex: 1; width: auto }
+  .stall + .stall { display: flex; flex-direction: column }
+  .stall + .stall .rack { order: 1; margin-top: 12px }
+  #modes { margin-bottom: 9px }
+  #modes button { flex: 1; padding: 0 4px }
+  .reply { gap: 1px }
+}
+
+#landing { max-width: 460px; margin: clamp(20px,7vh,80px) auto; padding: clamp(20px,5vw,36px); background: var(--paper); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 5px #173f4310 }
+#landing h2 { font: bold 26px var(--serif); color: var(--sea) }
+#landing p { text-wrap: balance; margin: 14px 0; line-height: 1.75 }
+#landing small { color: #546967; display: block; margin-top: 20px }
+.cargo, #startButtons, #timeline, #links { display: flex; gap: 12px; align-items: center }
+.cargo { justify-content: center; padding: 16px 0 28px; gap: 25px }
+.cargo .icon { height: 52px; width: 52px }
+#startButtons button { flex: 1 }
+#practice, #latest { border: 1px solid var(--line); background: var(--light) }
+#notice { color: var(--rust) }
+#credential { display: block; width: 100%; font: inherit; margin: 6px 0 12px; padding: 8px }
+#links { justify-content: space-between; font-size: 14px; padding-top: 6px }
+#links span { font-size: 12px }
+a { color: var(--sea); text-underline-offset: 3px }
+#links a { padding: 12px 0 }
+#frame { flex: 1; min-width: 0; height: 44px; accent-color: var(--sea) }

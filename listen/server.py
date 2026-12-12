@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""听话找人 · MCP 服务器（Streamable HTTP，只用标准库）
+"""听话找人和涨潮以前 · MCP 服务器（Streamable HTTP，只用标准库）
 
 题面和谜底都留在服务器里，小机只能调工具，碰不到文件。
 不需要登录：new_game 发一个对局号（game_id），之后每个工具都带上它。
@@ -8,7 +8,8 @@
   python3 server.py --port 8790            # 本机起服务，网址 http://127.0.0.1:8790/mcp
   python3 server.py --port 8790 --db games.sqlite3
 
-工具：how_to_play / list_themes / new_game / look / listen / note / notes / give
+听话找人：how_to_play / list_themes / new_game / look / listen / note / notes / give
+涨潮以前：tide_how_to_play / tide_new_game / tide_look / tide_say；网页 /tide
 """
 import argparse
 import json
@@ -28,6 +29,10 @@ sys.path.insert(0, str(HERE))
 import engine  # noqa: E402
 import gen     # noqa: E402
 import replay  # noqa: E402
+
+sys.path.insert(1, str(HERE.parent))
+from tide import service as tide  # noqa: E402
+from tide.v2.web import ASSETS, STATIC  # noqa: E402
 
 SERVER_NAME = "listen-puzzle"
 SERVER_VERSION = "0.1.0"
@@ -108,6 +113,7 @@ def db():
         game_id TEXT PRIMARY KEY, replay_id TEXT NOT NULL UNIQUE)""")
     c.execute("CREATE TABLE IF NOT EXISTS players (token TEXT PRIMARY KEY, name TEXT, created REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS game_owners (game_id TEXT PRIMARY KEY, token TEXT)")
+    tide.schema(c)
     return c
 
 
@@ -201,13 +207,16 @@ class GenerationBusy(RuntimeError):
     """Another request already holds the generation slot."""
 
 
+TIDE = tide.Service(db, replay_link, GENERATION_SLOT, GenerationBusy)
+
+
 def open_levels():
     return [lv for lv in gen.LEVELS if lv not in HIDDEN_LEVELS]
 
 
 def tools_list():
     """工具清单里的难度 enum 只列开放的。"""
-    out = json.loads(json.dumps(TOOLS))
+    out = json.loads(json.dumps(TOOLS + tide.TOOLS))
     for t in out:
         if t["name"] == "new_game":
             level = t["inputSchema"]["properties"]["level"]
@@ -291,6 +300,8 @@ def tool(name, args, **kw):
 
 def tool_result(name, args, *, web=False, confirm=None, owner=None, base=""):
     """返回 (给小机读的文字, 给程序读的 dict)。"""
+    if isinstance(name, str) and name.startswith("tide_"):
+        return TIDE.call(name, args, owner, base)
     if name == "how_to_play":
         return how_to_play(), {}
     if name == "list_themes":
@@ -399,7 +410,7 @@ def handle_rpc(msg, owner=None, base=""):
         pv = (msg.get("params") or {}).get("protocolVersion") or "2025-06-18"
         result = {"protocolVersion": pv, "capabilities": {"tools": {}},
                   "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
-                  "instructions": "假语言推理游戏。先调 how_to_play，再 new_game 开局。"}
+                  "instructions": "《听话找人》先调 how_to_play，再 new_game。《涨潮以前》先调 tide_how_to_play，再 tide_new_game。"}
     elif method == "ping":
         result = {}
     elif method == "tools/list":
@@ -427,6 +438,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_request(self, code="-", size="-"):
         # Never copy a private play URL to the server's access log.
         request_line = re.sub(r"(?<=/play/)[0-9a-f]+(?=[/? ]|$)", "<game_id>", self.requestline)
+        request_line = re.sub(r"td_[0-9a-f]{32}", "<tide_id>", request_line)
         request_line = re.sub(r"t_[0-9a-f]{32}", "<token>", request_line)
         self.log_message('"%s" %s %s', request_line, str(code), str(size))
 
@@ -448,6 +460,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.rstrip("/") in ("", "/health"):
             return self._send(200, {"ok": True, "name": SERVER_NAME, "mcp": "/mcp", "token": INVITE is not None})
         path = self.path.partition("?")[0]
+        if path == "/tide" or path.startswith("/tide/"):
+            return self._tide(path)
         if path.rstrip("/") == "/join":
             return self._page(200, (HERE / "join.html").read_text(encoding="utf-8"), "text/html")
         if path == "/play" or path.startswith("/play/"):
@@ -458,6 +472,58 @@ class Handler(BaseHTTPRequestHandler):
                 return self._replay(*match.groups())
             return self._page(404, "找不到这局游戏。")
         self._send(405, {"error": "use POST /mcp"}, {"Allow": "POST"})
+
+    def _tide_asset(self, asset="/"):
+        name, mime = ASSETS[asset]
+        return self._page(200, (STATIC / name).read_text(encoding="utf-8"), mime, {
+            "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                                       "object-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            "X-Content-Type-Options": "nosniff"})
+
+    def _tide(self, path):
+        creating = path.rstrip("/") == "/tide"
+        match = tide.ROUTE.fullmatch(path)
+        post = self.command == "POST"
+        asset = path.removeprefix("/tide")
+        if not post and (creating or (match and not match[2])):
+            return self._tide_asset()
+        if not post and asset in ASSETS:
+            return self._tide_asset(asset)
+        if not creating and (not match or match[2] != ("say" if post else "data")):
+            return self._send(404, {"error": "路径无效。"}, PLAY_HEADERS)
+        owner = self._token()
+        if not token_ok(owner):
+            return self._send(401, {"error": "请用 /join 领取的 token 进入。"}, PLAY_HEADERS)
+        if INVITE is None:
+            owner = None
+        try:
+            body = None
+            if post:
+                if self.headers.get_content_type() != "application/json":
+                    return self._send(415, {"error": "请提交 JSON。"}, PLAY_HEADERS)
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 2048:
+                    return self._send(413, {"error": "请求长度无效。"}, PLAY_HEADERS)
+                body = json.loads(self.rfile.read(length))
+                if not isinstance(body, dict):
+                    raise ValueError
+            if creating:
+                if set(body) - {"practice"} or type(body.get("practice", False)) is not bool:
+                    raise ValueError
+                view = TIDE.create(owner, body.get("practice", False))
+                return self._send(201, {"url": "/tide/" + view["game_id"]}, PLAY_HEADERS)
+            if post and set(body) != {"round", "tide", "stall", "pair"}:
+                raise ValueError
+            view = TIDE.access(match[1], owner, body)
+        except tide.Conflict:
+            return self._send(409, TIDE.access(match[1], owner), PLAY_HEADERS)
+        except tide.Missing as exc:
+            return self._send(404, {"error": str(exc)}, PLAY_HEADERS)
+        except (ValueError, RecursionError):
+            return self._send(400, {"error": "请求无效或本局已结束。"}, PLAY_HEADERS)
+        except RuntimeError as exc:
+            return self._send(503, {"error": str(exc)}, {**PLAY_HEADERS, "Retry-After": "3"})
+        return self._send(200, view, PLAY_HEADERS)
 
     def _get_play(self, path):
         if path == "/play/options":
@@ -522,6 +588,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _replay(self, rid, data_route):
         with closing(sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as c:
+            board = tide.watch(c, rid)
+            if board:
+                return self._send(200, board, PLAY_HEADERS) if data_route else self._tide_asset()
             data = replay.data(c, rid) if data_route else replay.exists(c, rid)
         if not data:
             return self._page(404, "找不到这局游戏。")
@@ -529,12 +598,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data, {"Cache-Control": "no-store"})
         return self._page(200, (HERE / "replay.html").read_text(encoding="utf-8"), "text/html")
 
-    def _page(self, code, body, content_type="text/plain"):
+    def _page(self, code, body, content_type="text/plain", extra=None):
         data = body.encode()
         self.send_response(code)
         self.send_header("Content-Type", content_type + "; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
-        for key, value in PLAY_HEADERS.items():
+        for key, value in (PLAY_HEADERS | (extra or {})).items():
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
@@ -577,13 +646,15 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": message}, PLAY_HEADERS)
         base = self._base_url()
         return self._send(201, {"token": tok, "mcp": f"{base}/mcp?token={tok}",
-                                "play": f"{base}/play?token={tok}"}, PLAY_HEADERS)
+                                "play": f"{base}/play?token={tok}", "tide": f"{base}/tide?token={tok}"}, PLAY_HEADERS)
 
     def do_DELETE(self):
         self._send(200 if self.path.startswith("/mcp") else 404)
 
     def do_POST(self):
         path = self.path.partition("?")[0]
+        if path == "/tide" or path.startswith("/tide/"):
+            return self._tide(path)
         if path == "/play" or path.startswith("/play/"):
             return self._post_play(path)
         if path.rstrip("/") == "/join":

@@ -163,8 +163,8 @@ class QuietTargetTests(unittest.TestCase):
         self.assertIn("中文提示（不是外语台词）一定是真的", card)
         self.assertIn("同一对人之间最多只有一种关系", card)
         self.assertIn("同一种关系可以有好几对人", card)
-        self.assertIn("不列外语词形", card)          # 001 窗口把词形当成「表外词」
-        self.assertIn("交人（give）不花格子", card)    # 001 窗口以为最后一格听完就交不了
+        self.assertIn("不列外语词形", card)          # 盲测时有小机把词形当成「表外词」
+        self.assertIn("交人（give）不花格子", card)    # 盲测时有小机以为最后一格听完就交不了
 
 
 if __name__ == "__main__":

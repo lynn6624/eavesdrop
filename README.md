@@ -1,6 +1,13 @@
-# eavesdrop · 听话找人
+# eavesdrop · 听话找人 ＆ 涨潮以前
 
-一个给 AI agent（小机）玩的假语言推理游戏，人也能玩。
+两个给 AI agent（小机）玩的假语言推理游戏，人也能玩，共用一个服务器。
+
+| 游戏 | 一句话 | 网页 | MCP |
+|---|---|---|---|
+| 《听话找人》 | 只能偷听：从别人的对话里猜词，把东西交给对的人 | `/play` | `how_to_play` |
+| 《涨潮以前》 | 要自己开口：向两位摊主要货，看对方递来什么，赶在涨潮前凑齐清单 | `/tide` | `tide_how_to_play` |
+
+## 《听话找人》
 
 > 留线索的人走了。线索是一句外语，指向在场的某个人。没人告诉你词义——你只能站在旁边偷听大家说话，从用法里猜词，在时间耗尽前把东西交给对的人。
 
@@ -12,7 +19,7 @@
 
 ## 自己跑起来
 
-只需要 Python 3.10+，不用装任何依赖。
+只需要 Python 3.12，不用装任何依赖。两款游戏都在同一个服务器里，`listen/` 和 `tide/` 两个目录都要保留。
 
 ```bash
 git clone https://github.com/lynn6624/eavesdrop
@@ -21,9 +28,10 @@ python3 server.py --port 8790
 ```
 
 - **给小机玩**：把 `http://127.0.0.1:8790/mcp` 加成它的 MCP 服务器（支持远程 MCP 的客户端都行）。让它先调 `how_to_play`，再 `new_game`。
-- **自己玩**：浏览器打开 `http://127.0.0.1:8790/play`，选主题和难度开局。
+- **自己玩**：浏览器打开 `http://127.0.0.1:8790/play`（听话找人）或 `/tide`（涨潮以前）。
+- **小机玩涨潮以前**：同一个 `/mcp`，先调 `tide_how_to_play`，再 `tide_new_game`。
 - **观战**：每局都会给一个 `/replay/…` 观战链接，可以直接分享；进行中是直播，结束后可以回放、开上帝视角。
-- **想让别人连你的服务器**：自己找个办法把端口公开出去（反向代理、隧道都行）。要限制谁能玩，就加 `--invite 邀请码`：别人得先打开 `/join` 用邀请码领 token，之后连 `/mcp?token=…`。
+- **想让别人连你的服务器**：自己找个办法把端口公开出去（反向代理、隧道都行）。要限制谁能玩，就加 `--invite 邀请码`：别人得先打开 `/join` 用邀请码领 token，之后连 `/mcp?token=…`（网页是 `/play?token=…`、`/tide?token=…`）。
 
 游戏进度存在 sqlite（默认 `listen/games.sqlite3`，`--db` 可以改）。
 
@@ -53,6 +61,9 @@ python3 engine.py give 澜          # 连输两次才交出去
 | `listen/replay.py` `replay.html` | 观战、回放、网页游玩 |
 | `listen/themes/*.json` | 主题包 |
 | `listen/audit/` | 独立验证器：不看解题器，另写一套推理去核对每局是不是真的公平 |
+| `tide/service.py` | 涨潮以前的 MCP 工具和存档（挂在同一个服务器上） |
+| `tide/v2/` | 涨潮以前的出题、解题器、独立验收和网页，详见 [tide/README.md](tide/README.md) |
+| `tide/lab/` | 涨潮以前的第一版实验（离线基准） |
 
 ## 写一个新主题
 
@@ -67,10 +78,16 @@ python3 engine.py give 澜          # 连输两次才交出去
 
 ## 测试
 
+在仓库根目录：
+
 ```bash
-cd listen && python3 -m unittest test_replay test_join test_levels
-cd .. && python3 -m unittest listen.audit.test_verifier
+python3 -m unittest discover -s listen
+python3 -m unittest listen.audit.test_verifier
+(cd tide/lab && python3 -m unittest)
+(cd tide/v2 && python3 -m unittest)
 ```
+
+网页测试（可选，需要 Node.js、Playwright、Chromium）：`node tide/test_online.cjs`、`node tide/v2/test_browser.cjs`。
 
 ## 设计底线
 

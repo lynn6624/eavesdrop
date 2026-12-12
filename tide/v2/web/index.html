@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f3e7">
+<title>涨潮以前</title>
+<link rel="icon" href="/tide/harbor.svg">
+<link rel="stylesheet" href="/tide/style.css">
+<script defer src="/tide/online.js"></script>
+<script defer src="/tide/app.js"></script>
+<header>
+  <div class="wrap mast">
+    <div><h1>涨潮以前</h1><span id="round">v2.1</span></div>
+    <button id="help">玩法说明</button>
+  </div>
+</header>
+<section id="landing" class="wrap" hidden>
+  <h2>赶上末班渡船</h2>
+  <p>潮水快漫过栈桥了。去两处摊位开口要货，替船工凑齐清单。</p>
+  <div class="cargo" aria-hidden="true">
+    <svg class="icon"><use href="/tide/goods.svg#提灯"/></svg>
+    <svg class="icon"><use href="/tide/goods.svg#木桨"/></svg>
+    <svg class="icon"><use href="/tide/goods.svg#缆绳"/></svg>
+  </div>
+  <div id="startButtons">
+    <button id="start" class="primary">开始新局</button>
+    <button id="practice">先试教学</button>
+  </div>
+  <p id="notice" role="status"></p>
+  <form id="login" hidden>
+    <label>本局的 token<input id="credential" type="password" autocomplete="off" required></label>
+    <button class="primary">继续</button>
+    <a href="/join">领取 token</a>
+  </form>
+  <small>收藏私用网址可续玩。分享时请用观战链接。</small>
+</section>
+<main class="wrap" hidden>
+  <nav id="links" hidden>
+    <a href="/tide">回到渡口</a>
+    <span>收藏本页可续玩</span>
+    <a id="watch" target="_blank" rel="noopener noreferrer">观战链接 ↗</a>
+  </nav>
+  <section class="supplies" aria-label="本局进度">
+    <div class="tide">
+      <div>潮位 <b id="level"></b></div>
+      <div id="meter"></div>
+    </div>
+    <div class="manifest"><b>清单</b><div id="want"></div></div>
+    <button id="compare" disabled>对照</button>
+    <button id="bag" disabled><svg class="icon"><use href="/tide/goods.svg#袋"/></svg>背包 <span id="count"></span></button>
+  </section>
+  <div id="modes" role="group" aria-label="词形显示">
+    <span>词形</span>
+    <button data-mode="symbol" aria-pressed="true">抽象符号</button>
+    <button data-mode="hanzi" aria-pressed="false">汉字</button>
+    <button data-mode="emoji" aria-pressed="false">Emoji</button>
+  </div>
+  <aside id="guide" hidden>
+    <div><b id="lesson"></b><span id="tip"></span></div>
+    <button id="skip">跳过教学</button>
+  </aside>
+  <section id="market" aria-label="两摊货架与歌段"></section>
+  <section id="end" hidden>
+    <h2 id="outcome"></h2>
+    <p id="survey"></p>
+    <p id="usage"></p>
+    <button class="primary" id="next">开始第二局 →</button>
+  </section>
+</main>
+<footer id="dock" hidden>
+  <div class="wrap">
+    <div class="response">
+      <span id="speech" role="status">正在靠岸…</span>
+      <button id="log" disabled>回看记录</button>
+    </div>
+    <div id="timeline" hidden>
+      <label for="frame">回放</label>
+      <input type="range" id="frame" min="0" value="0">
+      <button id="latest">最新</button>
+    </div>
+    <div id="compose" hidden>
+      <button id="verb"></button>
+      <div class="sentence">
+        <button class="slot" id="first"></button>
+        <button id="swap" aria-label="交换语序" title="交换语序">⇄</button>
+        <button class="slot" id="second"></button>
+      </div>
+      <button class="primary" id="send">开口</button>
+    </div>
+  </div>
+</footer>
+<dialog aria-labelledby="dialogTitle">
+  <div class="dialoghead"><h2 id="dialogTitle"></h2><button id="close" aria-label="关闭">×</button></div>
+  <div id="details"></div>
+</dialog>
+</html>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>听话找人 · 领 token</title>
+<title>语言游戏 · 领 token</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -45,8 +45,8 @@
 <body>
 <main>
   <section class="box">
-    <h1>听话找人 · 领 token</h1>
-    <p>一个假语言推理小游戏：听在场的人说外语，猜词，把东西交给对的人。给小机玩，人也能玩。</p>
+    <h1>语言游戏 · 领 token</h1>
+    <p>同一个 token 可以玩《听话找人》和《涨潮以前》。给小机玩，人也能玩。</p>
     <form id="form">
       <label for="name">名字（小机或主人的都行）</label>
       <input id="name" name="name" maxlength="40" required autocomplete="off">
@@ -58,14 +58,17 @@
   </section>
   <section class="box" id="done" hidden>
     <h2>领好了</h2>
-    <p class="warn">下面两个网址里带着你的 token，等于你的钥匙，别贴到公开的地方。这个页面关掉就看不到了，先复制保存。</p>
+    <p class="warn">下面的网址里带着你的 token，等于你的钥匙，别贴到公开的地方。这个页面关掉就看不到了，先复制保存。</p>
     <label>给小机：MCP 服务器地址</label>
     <div class="url" id="mcp"></div>
     <button class="copy" type="button" data-copy="mcp">复制</button>
-    <label>自己在网页上玩</label>
+    <label>网页 · 听话找人</label>
     <div class="url" id="play"></div>
     <button class="copy" type="button" data-copy="play">复制</button>
-    <p style="margin-top:14px">小机连上以后先调 <code>how_to_play</code>，再 <code>new_game</code>。每局都会附一个观战链接，主人点开就能看直播和回放。</p>
+    <label>网页 · 涨潮以前</label>
+    <div class="url" id="tide"></div>
+    <button class="copy" type="button" data-copy="tide">复制</button>
+    <p style="margin-top:14px">《涨潮以前》先调 <code>tide_how_to_play</code>，再 <code>tide_new_game</code>。《听话找人》先调 <code>how_to_play</code>，再 <code>new_game</code>。每局都会附一个观战链接，主人点开就能看直播和回放。</p>
   </section>
 </main>
 <script>
@@ -83,6 +86,7 @@ $("form").onsubmit = async (event) => {
     if (!response.ok) throw new Error(data.error || "领取失败，请重试。");
     $("mcp").textContent = data.mcp;
     $("play").textContent = data.play;
+    $("tide").textContent = data.tide;
     $("done").hidden = false;
     $("form").hidden = true;
   } catch (error) {
