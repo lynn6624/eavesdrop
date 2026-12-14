@@ -20,7 +20,7 @@ import sqlite3
 import sys
 import threading
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -47,6 +47,12 @@ TOKEN_RE = re.compile(r"t_[0-9a-f]{32}")
 PUBLIC_URL = None    # 对外的网址（如 https://xxx.example.com）；不设就按请求的 Host 拼，不信 X-Forwarded-*
 JOIN_FAILS = {}      # 来源 -> 最近失败的时间戳；"*" 是全局
 JOIN_WINDOW, JOIN_MAX_PER_CLIENT, JOIN_MAX_TOTAL = 600, 5, 30
+DAILY_GAMES = None   # --daily-games：每个 token 24 小时内最多开几局（两个游戏合计）；不设不限
+DAILY_JOINS = None   # --daily-joins：24 小时内最多发几个新 token；不设不限。公开测试服用来防被刷
+DAILY_GAMES_TOTAL = None  # --daily-games-total：全服 24 小时内最多开几局（资源保护，不是身份防刷）
+QUOTA_LOCK = threading.Lock()   # 配额「查＋预留」原子化；顺序固定为 QUOTA_LOCK → LOCK，反过来不行
+PENDING = {}                    # owner -> 已预留、还没写进库的局数；"*" 是全服
+DAY = 24 * 3600
 PLAY_ROUTE = re.compile(r"/play/([0-9a-f]{32}|[0-9a-f]{8})(?:/(data|action))?/?")
 PLAY_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
@@ -131,6 +137,47 @@ class JoinRefused(ValueError):
     """邀请码错：计入失败次数。"""
 
 
+class QuotaExceeded(ValueError):
+    """名额／局数用完了：不是玩家做错，明天再来。"""
+
+
+def _quota_counts(owner, since):
+    with LOCK, closing(db()) as c:
+        mine = c.execute("""SELECT COUNT(*) FROM game_owners o
+                            LEFT JOIN games g ON g.id=o.game_id LEFT JOIN tide_games t ON t.id=o.game_id
+                            WHERE o.token=? AND COALESCE(g.created, t.created) > ?""",
+                         (owner, since)).fetchone()[0] if owner else 0
+        total = (c.execute("SELECT COUNT(*) FROM games WHERE created > ?", (since,)).fetchone()[0]
+                 + c.execute("SELECT COUNT(*) FROM tide_games WHERE created > ?", (since,)).fetchone()[0])
+    return mine, total
+
+
+@contextmanager
+def game_quota(owner, now=None):
+    """开局前预留一个名额，库里写好（或失败）才释放：查和建之间不会被别的请求插队。
+    两个游戏、MCP 和网页所有开局入口都要包在这里面。没设上限就什么都不做。"""
+    per_token = DAILY_GAMES if owner else None
+    if not per_token and not DAILY_GAMES_TOTAL:
+        yield
+        return
+    with QUOTA_LOCK:
+        mine, total = _quota_counts(owner, (now or time.time()) - DAY)
+        if per_token and mine + PENDING.get(owner, 0) >= per_token:
+            raise QuotaExceeded(f"这个 token 今天已经开了 {mine} 局（上限 {per_token}），明天再来吧。没下完的局还能继续玩。")
+        if DAILY_GAMES_TOTAL and total + PENDING.get("*", 0) >= DAILY_GAMES_TOTAL:
+            raise QuotaExceeded("今天全服的开局额度用完了（测试服资源有限），明天再来吧。没下完的局还能继续玩。")
+        for key in ([owner] if per_token else []) + ["*"]:
+            PENDING[key] = PENDING.get(key, 0) + 1
+    try:
+        yield
+    finally:
+        with QUOTA_LOCK:
+            for key in ([owner] if per_token else []) + ["*"]:
+                PENDING[key] -= 1
+                if not PENDING[key]:
+                    del PENDING[key]
+
+
 def join_blocked(client, now=None):
     """十分钟内同一来源错 5 次、或全局错 30 次，就先别让试了（防暴力猜邀请码）。"""
     now = now or time.time()
@@ -158,6 +205,10 @@ def join(name, invite):
         raise JoinRefused("邀请码不对。")
     tok = "t_" + secrets.token_hex(16)
     with LOCK, closing(db()) as c, c:
+        if DAILY_JOINS:
+            n = c.execute("SELECT COUNT(*) FROM players WHERE created > ?", (time.time() - DAY,)).fetchone()[0]
+            if n >= DAILY_JOINS:
+                raise QuotaExceeded("今天的新名额发完了，明天再来。已经领过 token 的照常能玩。")
         c.execute("INSERT INTO players VALUES (?,?,?)", (tok, name, time.time()))
     return tok
 
@@ -243,6 +294,11 @@ def new_game(args, owner=None):
     alphabet = args.get("alphabet") or "hanzi"
     if alphabet not in ("hanzi", "symbol", "emoji"):
         raise ValueError("alphabet 只有 hanzi / symbol / emoji")
+    with game_quota(owner):
+        return _create_game(theme, alphabet, L, owner)
+
+
+def _create_game(theme, alphabet, L, owner):
     if not GENERATION_SLOT.acquire(blocking=False):
         raise GenerationBusy("正在为另一局出题，请稍后再试。")
     try:
@@ -301,6 +357,9 @@ def tool(name, args, **kw):
 def tool_result(name, args, *, web=False, confirm=None, owner=None, base=""):
     """返回 (给小机读的文字, 给程序读的 dict)。"""
     if isinstance(name, str) and name.startswith("tide_"):
+        if name == "tide_new_game":
+            with game_quota(owner):
+                return TIDE.call(name, args, owner, base)
         return TIDE.call(name, args, owner, base)
     if name == "how_to_play":
         return how_to_play(), {}
@@ -421,6 +480,8 @@ def handle_rpc(msg, owner=None, base=""):
             (text, data), err = tool_result(p.get("name", ""), p.get("arguments") or {}, owner=owner, base=base), False
         except GenerationBusy as e:       # 不是玩家做错了：等几秒用同样参数再调
             text, err, data = str(e), True, {"error": "generating", "retry_after": 3, "message": str(e)}
+        except QuotaExceeded as e:        # 不是玩家做错了：今天的局数用完
+            text, err, data = str(e), True, {"error": "quota", "message": str(e)}
         except (ValueError, RuntimeError) as e:
             text, err, data = str(e), True, {"error": "invalid" if isinstance(e, ValueError) else "failed",
                                              "message": str(e)}
@@ -510,7 +571,8 @@ class Handler(BaseHTTPRequestHandler):
             if creating:
                 if set(body) - {"practice"} or type(body.get("practice", False)) is not bool:
                     raise ValueError
-                view = TIDE.create(owner, body.get("practice", False))
+                with game_quota(owner):
+                    view = TIDE.create(owner, body.get("practice", False))
                 return self._send(201, {"url": "/tide/" + view["game_id"]}, PLAY_HEADERS)
             if post and set(body) != {"round", "tide", "stall", "pair"}:
                 raise ValueError
@@ -519,6 +581,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(409, TIDE.access(match[1], owner), PLAY_HEADERS)
         except tide.Missing as exc:
             return self._send(404, {"error": str(exc)}, PLAY_HEADERS)
+        except QuotaExceeded as exc:
+            return self._send(429, {"error": str(exc)}, PLAY_HEADERS)
         except (ValueError, RecursionError):
             return self._send(400, {"error": "请求无效或本局已结束。"}, PLAY_HEADERS)
         except RuntimeError as exc:
@@ -582,6 +646,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(409, {"error": str(exc)}, PLAY_HEADERS)
         except GenerationBusy as exc:
             return self._send(503, {"error": str(exc)}, {**PLAY_HEADERS, "Retry-After": "2"})
+        except QuotaExceeded as exc:
+            return self._send(429, {"error": str(exc)}, PLAY_HEADERS)
         except (ValueError, RuntimeError) as exc:
             message = "请求格式无效。" if isinstance(exc, json.JSONDecodeError) else str(exc)
             return self._send(400, {"error": message}, PLAY_HEADERS)
@@ -641,6 +707,8 @@ class Handler(BaseHTTPRequestHandler):
         except JoinRefused as exc:
             join_failed(client)
             return self._send(400, {"error": str(exc)}, PLAY_HEADERS)
+        except QuotaExceeded as exc:
+            return self._send(429, {"error": str(exc)}, PLAY_HEADERS)
         except (ValueError, json.JSONDecodeError) as exc:
             message = "请求格式无效。" if isinstance(exc, json.JSONDecodeError) else str(exc)
             return self._send(400, {"error": message}, PLAY_HEADERS)
@@ -687,7 +755,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    global DB_PATH, FORCE_TRICK, INVITE, PUBLIC_URL, HIDDEN_LEVELS
+    global DB_PATH, FORCE_TRICK, INVITE, PUBLIC_URL, HIDDEN_LEVELS, DAILY_GAMES, DAILY_JOINS, DAILY_GAMES_TOTAL
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8790)
@@ -698,7 +766,16 @@ def main():
                                          "/join 和观战链接按它拼，不设就用请求的 Host")
     ap.add_argument("--hide-levels", help="逗号分隔，这台服务器不开放的难度，如 hard（也可用环境变量 LISTEN_HIDE_LEVELS）")
     ap.add_argument("--invite", help="邀请码：设了就要先去 /join 领 token 才能开局（也可用环境变量 LISTEN_INVITE）")
+    ap.add_argument("--daily-games", type=int, help="每个 token 24 小时内最多开几局（公开测试服防刷）")
+    ap.add_argument("--daily-joins", type=int, help="24 小时内最多发几个新 token（公开测试服防刷）")
+    ap.add_argument("--daily-games-total", type=int, help="全服 24 小时内最多开几局（资源保护）")
     a = ap.parse_args()
+    for flag in ("daily_games", "daily_joins", "daily_games_total"):
+        if (getattr(a, flag) or 0) < 0:
+            ap.error(f"--{flag.replace('_', '-')} 不能是负数（0 或不设 = 不限）")
+    DAILY_GAMES = a.daily_games or None          # 0 或不设 = 不限
+    DAILY_JOINS = a.daily_joins or None
+    DAILY_GAMES_TOTAL = a.daily_games_total or None
     DB_PATH = Path(a.db)
     INVITE = a.invite or os.environ.get("LISTEN_INVITE") or None
     PUBLIC_URL = (a.public_url or os.environ.get("LISTEN_PUBLIC_URL") or "").rstrip("/") or None
